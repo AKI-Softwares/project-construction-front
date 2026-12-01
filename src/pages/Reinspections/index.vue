@@ -55,7 +55,7 @@
       <RevisitValidationCard
         v-for="v in visibleValidations" :key="v.id" :v="v"
         :open="openIds.includes(v.id)" :busy="reviewingId === v.id"
-        @toggle="toggleOpen(v.id)" @approve="approve(v)" @reject="(note) => reject(v, note)"
+        @toggle="toggleOpen(v.id)" @approve="approve(v)" @reject="(note) => reject(v, note)" @reopen="(note) => reopen(v, note)"
       />
       <div v-if="!visibleValidations.length" class="state">Nenhuma validação nesta aba.</div>
     </section>
@@ -127,6 +127,7 @@ import {
   getRevisitValidations,
   approveRevisitValidation,
   rejectRevisitValidation,
+  reopenRevisitValidation,
 } from '../../services/revisitValidations.js'
 
 // Validações de revisita (todas as decisões: gestor e IA), com abas e cards expansíveis
@@ -191,6 +192,7 @@ async function runReview(v, action) {
 
 const approve = (v) => runReview(v, () => approveRevisitValidation(v.id))
 const reject = (v, note) => runReview(v, () => rejectRevisitValidation(v.id, note))
+const reopen = (v, note) => runReview(v, () => reopenRevisitValidation(v.id, note))
 
 const reinspections = ref([])
 const users = ref([])

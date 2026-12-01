@@ -56,6 +56,25 @@
       <p v-if="reviewedLine" class="review-decision">{{ reviewedLine }}</p>
       <p v-if="v.reviewNote" class="review-decision">Motivo: {{ v.reviewNote }}</p>
 
+      <template v-if="canReopen">
+        <div v-if="reopening" class="review-reopen-box">
+          <p class="review-warn">
+            A NC voltará a ficar aberta e o item voltará a NOK. A re-inspeção atual continua como registro;
+            para reinspecionar, crie uma nova re-inspeção pela vistoria original.
+          </p>
+          <textarea v-model="note" maxlength="1000" placeholder="Motivo da reabertura (opcional)"></textarea>
+        </div>
+        <div class="review-actions">
+          <template v-if="reopening">
+            <button class="btn-cancel" :disabled="busy" @click="reopening = false">Cancelar</button>
+            <button class="btn-reject" :disabled="busy" @click="$emit('reopen', note.trim())">
+              {{ busy ? 'Salvando...' : 'Confirmar reabertura' }}
+            </button>
+          </template>
+          <button v-else class="btn-reject" :disabled="busy" @click="startReopen">Reabrir NC</button>
+        </div>
+      </template>
+
       <template v-if="v.status === 'NEEDS_HUMAN'">
         <div v-if="rejecting" class="review-reject-box">
           <textarea v-model="note" maxlength="1000" placeholder="Motivo da reprovação (opcional)"></textarea>
@@ -87,10 +106,12 @@ const props = defineProps({
   open: { type: Boolean, default: false },
   busy: { type: Boolean, default: false },
 })
-defineEmits(['toggle', 'approve', 'reject'])
+defineEmits(['toggle', 'approve', 'reject', 'reopen'])
 
 const rejecting = ref(false)
+const reopening = ref(false)
 const note = ref('')
+const canReopen = computed(() => ['AI_APPROVED', 'HUMAN_APPROVED'].includes(props.v.status))
 
 const LABELS = {
   PENDING_AI: 'IA analisando',
@@ -117,6 +138,11 @@ const reviewedLine = computed(() => {
 
 function startReject() {
   rejecting.value = true
+  note.value = ''
+}
+
+function startReopen() {
+  reopening.value = true
   note.value = ''
 }
 </script>
@@ -147,6 +173,8 @@ function startReject() {
 .review-empty { font-size: 0.82rem; color: #bbb; font-style: italic; }
 .review-ai { margin: 12px 0 0; font-size: 0.85rem; color: #444; }
 .review-decision { margin: 6px 0 0; font-size: 0.82rem; color: #666; }
+.review-warn { margin: 10px 0 0; font-size: 0.82rem; color: #8a5a00; background: #fff8e6; border-radius: 8px; padding: 8px 10px; }
+.review-reopen-box textarea,
 .review-reject-box textarea { width: 100%; min-height: 70px; margin-top: 10px; padding: 10px; border: 1px solid #ddd; border-radius: 8px; font: inherit; box-sizing: border-box; }
 .review-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 12px; }
 .review-actions button { padding: 8px 18px; border-radius: 8px; border: none; font-weight: 700; font-size: 0.84rem; cursor: pointer; }
