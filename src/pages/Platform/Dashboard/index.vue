@@ -72,6 +72,7 @@ import { Bar } from 'vue-chartjs'
 import { Chart as ChartJS, CategoryScale, LinearScale, BarElement, Tooltip, Legend } from 'chart.js'
 import MainLayout from '../../../components/Layout/MainLayout.vue'
 import { getPlatformOverview, getPlatformUsage, getPlatformGrowth } from '../../../services/platform.js'
+import { getErrorMessage } from '../../../utils/errors.js'
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, Tooltip, Legend)
 
@@ -121,7 +122,7 @@ onMounted(async () => {
     usage.value = us
     growth.value = gr
   } catch (e) {
-    error.value = e.response?.data?.message || 'Erro ao carregar dashboard.'
+    error.value = getErrorMessage(e, 'Erro ao carregar dashboard.')
   } finally {
     loading.value = false
   }

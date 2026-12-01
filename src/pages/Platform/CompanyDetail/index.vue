@@ -90,6 +90,7 @@ import MainLayout from '../../../components/Layout/MainLayout.vue'
 import { getCompany, updateCompany, updateCompanyStatus } from '../../../services/platform.js'
 
 import { useAuthStore } from '../../../store/auth.js'
+import { getErrorMessage } from '../../../utils/errors.js'
 
 const authStore = useAuthStore()
 const route = useRoute()
@@ -117,7 +118,7 @@ async function changeStatus(newStatus) {
   try {
     company.value = await updateCompanyStatus(companyId, newStatus)
   } catch (e) {
-    loadError.value = e.response?.data?.message || 'Erro ao alterar status.'
+    loadError.value = getErrorMessage(e, 'Erro ao alterar status.')
   } finally {
     changingStatus.value = false
   }
@@ -137,7 +138,7 @@ async function saveEdit() {
     editSuccess.value = true
   } catch (e) {
     if (e.response?.status === 409) editError.value = 'Esse slug já está em uso.'
-    else editError.value = e.response?.data?.message || 'Erro ao salvar.'
+    else editError.value = getErrorMessage(e, 'Erro ao salvar.')
   } finally {
     saving.value = false
   }
@@ -151,7 +152,7 @@ onMounted(async () => {
     editForm.name = company.value.name
     editForm.slug = company.value.slug
   } catch (e) {
-    loadError.value = e.response?.data?.message || 'Erro ao carregar empresa.'
+    loadError.value = getErrorMessage(e, 'Erro ao carregar empresa.')
   } finally {
     loading.value = false
   }

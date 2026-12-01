@@ -92,6 +92,7 @@ import { useRouter } from 'vue-router'
 import MainLayout from '../../components/Layout/MainLayout.vue'
 import { createUser } from '../../services/users.js'
 import { getRoles } from '../../services/roles.js'
+import { getErrorMessage } from '../../utils/errors.js'
 
 const router = useRouter()
 
@@ -165,7 +166,7 @@ async function submit() {
     if (e.response?.status === 409) {
       errors.email = 'Este e-mail já está em uso.'
     } else {
-      error.value = e.response?.data?.message || 'Erro ao criar usuário. Tente novamente.'
+      error.value = getErrorMessage(e, 'Erro ao criar usuário. Tente novamente.')
     }
   } finally {
     submitting.value = false

@@ -112,7 +112,7 @@
               </span>
             </span>
             <span :class="['row-badge', `badge-${visit.status.toLowerCase()}`]">
-              {{ translateStatus(visit.status) }}
+              {{ translateVisitStatus(visit.status) }}
             </span>
             <span class="row-date">{{ formatDate(visit.createdAt) }}</span>
             <span class="row-date">{{ visit.finalizedAt ? formatDate(visit.finalizedAt) : '—' }}</span>
@@ -202,6 +202,9 @@ import { getApartments } from '../../services/apartments.js'
 import { getUsers } from '../../services/users.js'
 import { getRoles } from '../../services/roles.js'
 import { filterUsersByPermission } from '../../utils/permissions.js'
+import { normalizeVisit } from '../../utils/visit.js'
+import { translateVisitStatus } from '../../utils/status.js'
+import { getErrorMessage } from '../../utils/errors.js'
 
 const route = useRoute()
 
@@ -279,15 +282,6 @@ function countByStatus(status) {
   return visits.value.filter(v => v.status === status).length
 }
 
-function translateStatus(status) {
-  const map = {
-    NOT_STARTED: 'Não Iniciada',
-    ONGOING: 'Em andamento',
-    FINALIZED: 'Finalizada',
-  }
-  return map[status] || status
-}
-
 function formatDate(date) {
   if (!date) return '—'
   return new Date(date).toLocaleDateString('pt-BR')
@@ -296,14 +290,7 @@ function formatDate(date) {
 async function openVisit(id) {
   loadingVisit.value = true
   try {
-    const raw = await getVisit(id)
-    // GET /visits/:id retorna items no nível raiz (correto) e o
-    // apartamento aninhado em checklist.apartment — mas o VisitModal
-    // espera visit.apartment já achatado. A lógica antiga sobrescrevia
-    // items com checklist.items (que não existe), zerando o modal.
-    raw.apartment = raw.checklist?.apartment || raw.apartment
-    raw.items = raw.items || []
-    selectedVisit.value = raw
+    selectedVisit.value = normalizeVisit(await getVisit(id))
   } catch (e) {
     console.error('Erro ao carregar vistoria:', e)
   } finally {
@@ -431,7 +418,7 @@ onMounted(async () => {
     roles.value = r
     if (assignBuildingId.value) await loadAssignApartments()
   } catch (e) {
-    error.value = e.response?.data?.message || 'Erro ao carregar vistorias.'
+    error.value = getErrorMessage(e, 'Erro ao carregar vistorias.')
   } finally {
     loading.value = false
   }

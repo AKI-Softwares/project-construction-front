@@ -143,7 +143,7 @@ function onMenuClick(event) {
 }
 
 function sair() {
-  localStorage.removeItem('token')
+  authStore.logout()
   router.push('/login')
 }
 </script>

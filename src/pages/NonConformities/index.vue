@@ -150,6 +150,7 @@ import MainLayout from '../../components/Layout/MainLayout.vue'
 import { getBuildings } from '../../services/buildings.js'
 import { getNonConformities } from '../../services/nonConformities.js'
 import { createReinspection } from '../../services/visits.js'
+import { getErrorMessage } from '../../utils/errors.js'
 
 const empreendimentos = ref([])
 const selectedBuildingId = ref('')
@@ -245,7 +246,7 @@ async function handleReinspection(nc) {
     reinspectionMessage.value = `Re-inspeção criada e atribuída automaticamente para o apto ${nc.apartment}.`
   } catch (e) {
     reinspectionOk.value = false
-    reinspectionMessage.value = e.response?.data?.message || 'Erro ao solicitar re-inspeção. Tente novamente.'
+    reinspectionMessage.value = getErrorMessage(e, 'Erro ao solicitar re-inspeção. Tente novamente.')
   } finally {
     reinspectionLoadingId.value = null
   }

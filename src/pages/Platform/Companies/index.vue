@@ -123,6 +123,7 @@ import { ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import MainLayout from '../../../components/Layout/MainLayout.vue'
 import { getCompanies, createCompany, updateCompanyStatus } from '../../../services/platform.js'
+import { getErrorMessage } from '../../../utils/errors.js'
 
 const router = useRouter()
 const companies = ref([])
@@ -159,7 +160,7 @@ async function loadCompanies() {
   try {
     companies.value = await getCompanies(activeStatus.value)
   } catch (e) {
-    loadError.value = e.response?.data?.message || 'Erro ao carregar empresas.'
+    loadError.value = getErrorMessage(e, 'Erro ao carregar empresas.')
   } finally {
     loading.value = false
   }
@@ -179,7 +180,7 @@ async function changeStatus(c, newStatus) {
     const idx = companies.value.findIndex(x => x.id === c.id)
     if (idx !== -1) companies.value[idx] = { ...companies.value[idx], ...updated }
   } catch (e) {
-    loadError.value = e.response?.data?.message || 'Erro ao alterar status.'
+    loadError.value = getErrorMessage(e, 'Erro ao alterar status.')
   } finally {
     statusChanging.value = null
   }
@@ -236,7 +237,7 @@ async function submitForm() {
     form.name = ''; form.slug = ''
   } catch (e) {
     if (e.response?.status === 409) formErrors.slug = 'Esse slug já está em uso.'
-    else formError.value = e.response?.data?.message || 'Erro ao criar empresa.'
+    else formError.value = getErrorMessage(e, 'Erro ao criar empresa.')
   } finally {
     saving.value = false
   }

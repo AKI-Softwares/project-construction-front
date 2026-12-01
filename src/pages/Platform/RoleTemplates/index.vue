@@ -125,6 +125,7 @@ import {
   getRoleTemplates, createRoleTemplate, updateRoleTemplate, deleteRoleTemplate,
 } from '../../../services/platform.js'
 import { getPermissions } from '../../../services/permissions.js'
+import { getErrorMessage } from '../../../utils/errors.js'
 
 const templates = ref([])
 const loading = ref(true)
@@ -231,7 +232,7 @@ async function submitForm() {
     if (!editingTemplate.value) showForm.value = false
   } catch (e) {
     if (e.response?.status === 409) formErrors.name = 'Já existe um template com esse nome.'
-    else formError.value = e.response?.data?.message || 'Erro ao salvar.'
+    else formError.value = getErrorMessage(e, 'Erro ao salvar.')
   } finally {
     saving.value = false
   }
@@ -250,7 +251,7 @@ async function doDelete() {
     templates.value = templates.value.filter(t => t.id !== templateToDelete.value.id)
     templateToDelete.value = null
   } catch (e) {
-    loadError.value = e.response?.data?.message || 'Erro ao excluir.'
+    loadError.value = getErrorMessage(e, 'Erro ao excluir.')
     templateToDelete.value = null
   } finally {
     deleting.value = false

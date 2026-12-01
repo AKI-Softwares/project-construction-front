@@ -81,7 +81,7 @@
         <span>{{ formatBlockFloor(visit.apartment) }}</span>
         <span>
           <span :class="['row-badge', `badge-${visit.status?.toLowerCase()}`]">
-            {{ translateStatus(visit.status) }}
+            {{ translateVisitStatus(visit.status) }}
           </span>
         </span>
         <span>
@@ -122,6 +122,7 @@ import { getUsers } from '../../services/users.js'
 import { getRoles } from '../../services/roles.js'
 import { getBuildings } from '../../services/buildings.js'
 import { filterUsersByPermission } from '../../utils/permissions.js'
+import { translateVisitStatus } from '../../utils/status.js'
 import RevisitValidationCard from '../../components/Reinspections/RevisitValidationCard.vue'
 import {
   getRevisitValidations,
@@ -129,6 +130,7 @@ import {
   rejectRevisitValidation,
   reopenRevisitValidation,
 } from '../../services/revisitValidations.js'
+import { getErrorMessage } from '../../utils/errors.js'
 
 // Validações de revisita (todas as decisões: gestor e IA), com abas e cards expansíveis
 const validations = ref([])
@@ -168,7 +170,7 @@ async function loadValidations(first = false) {
   } catch (e) {
     // 403 = perfil sem acesso de admin: esconde a seção sem poluir a tela
     if (e.response?.status !== 403) {
-      reviewError.value = e.response?.data?.message || 'Erro ao carregar validações de fotos.'
+      reviewError.value = getErrorMessage(e, 'Erro ao carregar validações de fotos.')
     }
   }
 }
@@ -183,7 +185,7 @@ async function runReview(v, action) {
   } catch (e) {
     reviewError.value = e.response?.status === 409
       ? 'Esta validação já foi tratada. Atualizando a lista.'
-      : e.response?.data?.message || 'Erro ao salvar a revisão.'
+      : getErrorMessage(e, 'Erro ao salvar a revisão.')
     if (e.response?.status === 409) loadValidations()
   } finally {
     reviewingId.value = null
@@ -214,11 +216,6 @@ const dateTo = ref('')
 const inspectorCandidates = computed(() =>
   filterUsersByPermission(users.value, roles.value, 'visits:perform')
 )
-
-function translateStatus(status) {
-  const map = { NOT_STARTED: 'Não Iniciada', ONGOING: 'Em andamento', FINALIZED: 'Finalizada' }
-  return map[status] || status
-}
 
 function formatBlockFloor(apt) {
   if (!apt) return '—'
@@ -256,7 +253,7 @@ async function loadReinspections() {
   try {
     reinspections.value = await getReinspections(buildFilters())
   } catch (e) {
-    loadError.value = e.response?.data?.message || 'Erro ao carregar re-inspeções.'
+    loadError.value = getErrorMessage(e, 'Erro ao carregar re-inspeções.')
   } finally {
     loading.value = false
   }
@@ -276,7 +273,7 @@ async function assignReinspection(visit, userId) {
     } else if (status === 400) {
       assignError.value = 'Esta vistoria já está finalizada e não pode ser reatribuída.'
     } else {
-      assignError.value = e.response?.data?.message || 'Erro ao atribuir inspetor.'
+      assignError.value = getErrorMessage(e, 'Erro ao atribuir inspetor.')
     }
     console.error('Erro ao atribuir inspetor:', e)
   }
@@ -296,7 +293,7 @@ onMounted(async () => {
     roles.value = listaRoles
     buildings.value = listaBuildings
   } catch (e) {
-    loadError.value = e.response?.data?.message || 'Erro ao carregar dados de re-inspeção.'
+    loadError.value = getErrorMessage(e, 'Erro ao carregar dados de re-inspeção.')
   } finally {
     loading.value = false
   }
