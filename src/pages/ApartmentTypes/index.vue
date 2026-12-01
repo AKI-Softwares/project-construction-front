@@ -202,6 +202,7 @@ import {
   getRoomServices, addRoomService, deleteRoomService,
 } from '../../services/apartmentTypes.js'
 import { getServices, createService } from '../../services/services.js'
+import { getErrorMessage } from '../../utils/errors.js'
 
 const types = ref([])
 const catalogServices = ref([])
@@ -262,7 +263,7 @@ async function submitForm() {
     if (!editingType.value) showForm.value = false
   } catch (e) {
     if (e.response?.status === 409) formErrors.name = 'Já existe um tipo com esse nome.'
-    else formError.value = e.response?.data?.message || 'Erro ao salvar.'
+    else formError.value = getErrorMessage(e, 'Erro ao salvar.')
   } finally {
     saving.value = false
   }
@@ -282,7 +283,7 @@ async function doDelete() {
     if (selectedType.value?.id === typeToDelete.value.id) selectedType.value = null
     typeToDelete.value = null
   } catch (e) {
-    loadError.value = e.response?.data?.message || 'Erro ao excluir.'
+    loadError.value = getErrorMessage(e, 'Erro ao excluir.')
     typeToDelete.value = null
   } finally {
     deleting.value = false
@@ -350,7 +351,7 @@ async function toggleRoomService(room, svc) {
     // Força reatividade
     roomLinkedServices.value = { ...roomLinkedServices.value, [room.id]: new Set(linked) }
   } catch (e) {
-    roomError.value = e.response?.data?.message || `Erro ao ${isLinked ? 'remover' : 'adicionar'} serviço.`
+    roomError.value = getErrorMessage(e, `Erro ao ${isLinked ? 'remover' : 'adicionar'} serviço.`)
   } finally {
     togglingService.value[key] = false
   }
@@ -409,7 +410,7 @@ async function saveNewService(room) {
   } catch (e) {
     newServiceError.value = {
       ...newServiceError.value,
-      [room.id]: e.response?.data?.message || 'Erro ao criar serviço.',
+      [room.id]: getErrorMessage(e, 'Erro ao criar serviço.'),
     }
   } finally {
     savingNewService.value = { ...savingNewService.value, [room.id]: false }
@@ -430,7 +431,7 @@ async function addRoom() {
     roomLinkedServices.value[room.id] = new Set()
     newRoomName.value = ''
   } catch (e) {
-    roomError.value = e.response?.data?.message || 'Erro ao adicionar cômodo.'
+    roomError.value = getErrorMessage(e, 'Erro ao adicionar cômodo.')
   } finally {
     addingRoom.value = false
   }
@@ -445,7 +446,7 @@ async function removeRoom(room) {
     // Limpa o estado de serviços do cômodo removido
     delete roomLinkedServices.value[room.id]
   } catch (e) {
-    roomError.value = e.response?.data?.message || 'Erro ao remover cômodo.'
+    roomError.value = getErrorMessage(e, 'Erro ao remover cômodo.')
   }
 }
 

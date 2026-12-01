@@ -190,6 +190,7 @@ import { getBuilding } from '../../services/buildings.js'
 import { getApartments, createApartment } from '../../services/apartments.js'
 import { getApartmentType, getApartmentTypes } from '../../services/apartmentTypes.js'
 import { useAuthStore } from '../../store/auth.js'
+import { getErrorMessage } from '../../utils/errors.js'
 
 const route = useRoute()
 const router = useRouter()
@@ -238,7 +239,7 @@ async function saveSingleApt() {
     singleApt.identifier = ''; singleApt.floor = ''; singleApt.block = ''
   } catch (e) {
     if (e.response?.status === 409) aptError.value = 'Número de apartamento já existe neste empreendimento.'
-    else aptError.value = e.response?.data?.message || 'Erro ao cadastrar.'
+    else aptError.value = getErrorMessage(e, 'Erro ao cadastrar.')
   } finally {
     savingApt.value = false
   }
@@ -368,7 +369,7 @@ onMounted(async () => {
     apartments.value = Array.isArray(apts) ? apts : (apts?.data || [])
     allApartmentTypes.value = types || []
   } catch (e) {
-    error.value = e.response?.data?.message || 'Erro ao carregar empreendimento.'
+    error.value = getErrorMessage(e, 'Erro ao carregar empreendimento.')
   } finally {
     loading.value = false
   }

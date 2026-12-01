@@ -35,6 +35,12 @@ export function invalidateCache(prefix) {
   }
 }
 
+// Esvazia o cache inteiro — usado quando o contexto muda (logout, novo token,
+// troca de empresa ativa) para que dados de um usuário/empresa não vazem para outro.
+export function clearCache() {
+  store.clear()
+}
+
 // Busca com cache: só chama fetchFn se não houver valor válido guardado.
 export async function cachedFetch(key, fetchFn, ttlMs = 60_000) {
   const cached = getCached(key)

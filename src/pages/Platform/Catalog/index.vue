@@ -155,6 +155,7 @@ import {
   getCatalogServices, createCatalogService, updateCatalogService, deleteCatalogService,
   getCatalogApartmentTypes, createCatalogApartmentType, updateCatalogApartmentType, deleteCatalogApartmentType,
 } from '../../../services/platform.js'
+import { getErrorMessage } from '../../../utils/errors.js'
 
 const tab = ref('services')
 
@@ -210,7 +211,7 @@ async function submitService() {
     if (!editingService.value) showServiceForm.value = false
   } catch (e) {
     if (e.response?.status === 409) svcFormErrors.name = 'Já existe um serviço com esse nome.'
-    else svcFormError.value = e.response?.data?.message || 'Erro ao salvar.'
+    else svcFormError.value = getErrorMessage(e, 'Erro ao salvar.')
   } finally {
     savingService.value = false
   }
@@ -227,7 +228,7 @@ async function doDeleteService() {
     services.value = services.value.filter(s => s.id !== serviceToDelete.value.id)
     serviceToDelete.value = null
   } catch (e) {
-    servicesError.value = e.response?.data?.message || 'Erro ao excluir.'
+    servicesError.value = getErrorMessage(e, 'Erro ao excluir.')
     serviceToDelete.value = null
   } finally {
     deletingService.value = false
@@ -276,7 +277,7 @@ async function submitType() {
     if (!editingType.value) showTypeForm.value = false
   } catch (e) {
     if (e.response?.status === 409) typeFormErrors.name = 'Já existe um tipo com esse nome.'
-    else typeFormError.value = e.response?.data?.message || 'Erro ao salvar.'
+    else typeFormError.value = getErrorMessage(e, 'Erro ao salvar.')
   } finally {
     savingType.value = false
   }
@@ -293,7 +294,7 @@ async function doDeleteType() {
     apartmentTypes.value = apartmentTypes.value.filter(t => t.id !== typeToDelete.value.id)
     typeToDelete.value = null
   } catch (e) {
-    typesError.value = e.response?.data?.message || 'Erro ao excluir.'
+    typesError.value = getErrorMessage(e, 'Erro ao excluir.')
     typeToDelete.value = null
   } finally {
     deletingType.value = false

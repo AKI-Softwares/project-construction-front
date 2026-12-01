@@ -7,8 +7,8 @@
         Voltar para Vistorias
       </button>
 
-      <!-- Botão para Gerar Re-inspeção (W-15) - Ativo apenas se a vistoria estiver FINALIZED -->
-      <div v-if="visit && visit.status === 'FINALIZED'" class="manager-actions">
+      <!-- Botão para Gerar Re-inspeção (W-15) - só em vistoria inicial finalizada com NC aberta -->
+      <div v-if="canCreateReinspection" class="manager-actions">
         <button class="btn-action-reinspection" @click="handleCreateReinspection" :disabled="actionLoading">
           <FontAwesomeIcon :icon="['fas', 'redo']" />
           {{ actionLoading ? 'Processando...' : 'Criar Re-inspeção' }}
@@ -29,7 +29,7 @@
           <p>{{ visit.apartment?.building?.name }} • Apartamento {{ visit.apartment?.identifier }}</p>
         </div>
         <span :class="['status-badge', `badge-${visit.status.toLowerCase()}`]">
-          {{ translateStatus(visit.status) }}
+          {{ translateVisitStatus(visit.status) }}
         </span>
       </div>
 
@@ -84,7 +84,7 @@
               >
                 <div class="item-info">
                   <span class="item-name">{{ item.apartmentRoomService?.service?.name || 'Serviço' }}</span>
-                  <span class="item-category">{{ item.apartmentRoomService?.service?.category || 'Geral' }}</span>
+                  <span v-if="item.apartmentRoomService?.service?.category" class="item-category">{{ item.apartmentRoomService.service.category }}</span>
                 </div>
 
                 <div class="item-actions-wrapper">
@@ -216,6 +216,9 @@ import { useRoute, useRouter } from 'vue-router'
 import MainLayout from '../../components/Layout/MainLayout.vue'
 import { getVisit, createReinspection } from '../../services/visits.js'
 import { updateChecklistItem } from '../../services/checklists.js'
+import { normalizeVisit } from '../../utils/visit.js'
+import { translateVisitStatus, translateItemStatus } from '../../utils/status.js'
+import { getErrorMessage } from '../../utils/errors.js'
 
 const route = useRoute()
 const router = useRouter()
@@ -266,6 +269,12 @@ const summary = computed(() => {
   }
 })
 
+const canCreateReinspection = computed(() =>
+  visit.value?.type === 'INITIAL' &&
+  visit.value.status === 'FINALIZED' &&
+  visit.value.items.some((item) => item.status === 'NOK' && !item.nonConformity?.resolvedAt)
+)
+
 const groupedRooms = computed(() => {
   const items = visit.value?.items || []
   const rooms = {}
@@ -286,16 +295,6 @@ const groupedRooms = computed(() => {
 function toggleRoom(name) {
   openRoom.value = openRoom.value === name ? null : name
   openItem.value = null
-}
-
-function translateStatus(status) {
-  const map = { PENDING: 'Pendente', ONGOING: 'Em andamento', FINALIZED: 'Finalizada' }
-  return map[status] || status
-}
-
-function translateItemStatus(status) {
-  const map = { PENDING: 'Não avaliado', OK: 'OK', NOK: 'NOK' }
-  return map[status] || status
 }
 
 function translateValidation(status) {
@@ -335,7 +334,7 @@ async function confirmResolveNC() {
     selectedItem.value.status = 'OK'
     showModal.value = false
   } catch (e) {
-    ncResolveError.value = e.response?.data?.message || 'Erro ao resolver NC. Tente novamente.'
+    ncResolveError.value = getErrorMessage(e, 'Erro ao resolver NC. Tente novamente.')
   } finally {
     modalLoading.value = false
   }
@@ -349,7 +348,7 @@ async function handleCreateReinspection() {
     await createReinspection(visit.value.id)
     router.push('/reinspections')
   } catch (e) {
-    reinspectionError.value = e.response?.data?.message || 'Erro ao criar re-inspeção. Tente novamente.'
+    reinspectionError.value = getErrorMessage(e, 'Erro ao criar re-inspeção. Tente novamente.')
   } finally {
     actionLoading.value = false
   }
@@ -357,33 +356,8 @@ async function handleCreateReinspection() {
 
 onMounted(async () => {
   try {
-    const raw = await getVisit(route.params.id)
-
-    // A API /visits/:id retorna { id, status, apartment, user, checklist: { id, items[] } }
-    // Normalizamos para que o template continue usando visit.value.items e visit.value.status
-    if (raw.rooms) {
-      // Formato atual do back (agrupado por cômodo): rooms[].items[] com
-      // serviceName, nonConformity, revisitPhotos e revisitValidation.
-      raw.items = raw.rooms.flatMap((room) =>
-        (room.items || []).map((it) => ({
-          ...it,
-          status: it.status || 'PENDING',
-          apartmentRoomService: {
-            apartmentRoom: { name: room.name },
-            service: { name: it.serviceName },
-          },
-          visitItems: it.nonConformity ? [{ id: it.id, nonConformity: it.nonConformity }] : [],
-        }))
-      )
-      checklistId.value = raw.checklistId ?? raw.id
-    } else if (raw.checklist) {
-      raw.items = raw.checklist.items || []
-      checklistId.value = raw.checklist.id
-    } else {
-      // Fallback: se vier direto com items (compatibilidade)
-      raw.items = raw.items || []
-      checklistId.value = raw.id
-    }
+    const raw = normalizeVisit(await getVisit(route.params.id))
+    checklistId.value = raw.checklistId
 
     visit.value = raw
 
@@ -391,7 +365,7 @@ onMounted(async () => {
       openRoom.value = visit.value.items[0].apartmentRoomService?.apartmentRoom?.name || null
     }
   } catch (e) {
-    error.value = e.response?.data?.message || 'Erro ao carregar vistoria.'
+    error.value = getErrorMessage(e, 'Erro ao carregar vistoria.')
   } finally {
     loading.value = false
   }
@@ -458,7 +432,7 @@ onMounted(async () => {
   font-size: 0.8rem;
   font-weight: bold;
 }
-.badge-pending { background: #fff3e0; color: #f99f56; }
+.badge-not_started { background: #fff3e0; color: #b8860b; }
 .badge-ongoing { background: #e3f2fd; color: #1976d2; }
 .badge-finalized { background: #e0faf6; color: #00897b; }
 

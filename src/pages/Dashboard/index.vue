@@ -163,6 +163,7 @@ import { getApartments } from '../../services/apartments.js'
 import { getUsers } from '../../services/users.js'
 import { getOverview, getQuality } from '../../services/analytics.js'
 import { getNonConformities } from '../../services/nonConformities.js'
+import { isOpenVisitStatus } from '../../utils/status.js'
 
 const loading = ref(true)
 const error = ref('')
@@ -215,10 +216,7 @@ const metricasFiltradas = computed(() => {
 
   // Extrai as métricas reais do banco baseadas nos status das unidades deste prédio
   const finalizados = aptsDoPredio.filter(a => String(a.status || '').toUpperCase() === 'FINALIZED').length
-  const pendentes = aptsDoPredio.filter(a => {
-    const s = String(a.status || '').toUpperCase()
-    return s === 'PENDING' || s === 'IN_PROGRESS' || s === 'PROGRESS'
-  }).length
+  const pendentes = aptsDoPredio.filter(a => isOpenVisitStatus(a.status)).length
   const aguardando = Math.max(0, totalDestePredio - finalizados - pendentes)
 
   return { pendentes, aguardando, finalizados }
@@ -270,7 +268,7 @@ const dadosGraficoBarras = computed(() => {
     
     let progressoUnidade = 0
     if (statusNormalizado === 'FINALIZED') progressoUnidade = 100
-    else if (statusNormalizado === 'IN_PROGRESS' || statusNormalizado === 'PROGRESS') progressoUnidade = 50
+    else if (statusNormalizado === 'ONGOING') progressoUnidade = 50
 
     return {
       id: apt.id,

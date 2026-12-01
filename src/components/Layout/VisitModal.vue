@@ -10,7 +10,7 @@
         </div>
         <div class="modal-header-right">
           <span :class="['status-badge', `badge-${visit.status?.toLowerCase()}`]">
-            {{ translateStatus(visit.status) }}
+            {{ translateVisitStatus(visit.status) }}
           </span>
           <button class="btn-fechar" @click="$emit('fechar')">✕</button>
         </div>
@@ -67,7 +67,7 @@
               >
                 <div class="item-info">
                   <span class="item-name">{{ item.apartmentRoomService?.service?.name || 'Serviço' }}</span>
-                  <span class="item-category">{{ item.apartmentRoomService?.service?.category || 'Geral' }}</span>
+                  <span v-if="item.apartmentRoomService?.service?.category" class="item-category">{{ item.apartmentRoomService.service.category }}</span>
                 </div>
                 <div class="item-actions">
                   <span :class="['item-badge', `badge-item-${item.status.toLowerCase()}`]">
@@ -124,6 +124,7 @@
 
 <script setup>
 import { ref, computed } from 'vue'
+import { translateVisitStatus, translateItemStatus } from '../../utils/status.js'
 
 const props = defineProps({
   visit: { type: Object, required: true },
@@ -181,14 +182,6 @@ const groupedRooms = computed(() => {
   }))
 })
 
-function translateStatus(s) {
-  return { PENDING: 'Pendente', ONGOING: 'Em andamento', FINALIZED: 'Finalizada' }[s] || s
-}
-
-function translateItemStatus(s) {
-  return { PENDING: 'Não avaliado', OK: 'OK', NOK: 'NOK' }[s] || s
-}
-
 function formatDate(date) {
   if (!date) return '—'
   return new Date(date).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' })
@@ -204,7 +197,7 @@ function formatDate(date) {
 .modal-header-right { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
 .btn-fechar { background: none; border: none; color: #fff; font-size: 1.3rem; cursor: pointer; line-height: 1; padding: 0; }
 .status-badge { padding: 4px 12px; border-radius: 20px; font-size: 0.75rem; font-weight: bold; }
-.badge-pending { background: #fff3e0; color: #f99f56; }
+.badge-not_started { background: #fff3e0; color: #b8860b; }
 .badge-ongoing { background: #e3f2fd; color: #1976d2; }
 .badge-finalized { background: #e0faf6; color: #00897b; }
 .progress-bar-wrapper { padding: 16px 24px; border-bottom: 1px solid #f0f0f0; }

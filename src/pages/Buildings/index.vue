@@ -234,6 +234,7 @@ import { getUsers } from '../../services/users.js'
 import { groupChecklistByRoom } from '../../utils/checklist.js'
 import { useAuthStore } from '../../store/auth.js'
 import { getApartmentTypes } from '../../services/apartmentTypes.js'
+import { getErrorMessage } from '../../utils/errors.js'
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -293,7 +294,7 @@ async function openChecklist(apt) {
     // Checklist com itens — agrupa por cômodo
     selectedChecklist.value = groupChecklistByRoom(detail)
   } catch (e) {
-    checklistError.value = e.response?.data?.message || 'Erro ao carregar o checklist.'
+    checklistError.value = getErrorMessage(e, 'Erro ao carregar o checklist.')
   } finally {
     loadingChecklist.value = false
   }
@@ -400,7 +401,7 @@ async function saveBuilding() {
     // cadastrar os apartamentos, em vez de deixar solto na lista.
     setTimeout(() => router.push(`/buildings/${created.id}`), 800)
   } catch (e) {
-    buildingError.value = e.response?.data?.message || 'Erro ao cadastrar empreendimento.'
+    buildingError.value = getErrorMessage(e, 'Erro ao cadastrar empreendimento.')
   } finally {
     savingBuilding.value = false
   }

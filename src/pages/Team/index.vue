@@ -192,6 +192,7 @@ import MainLayout from '../../components/Layout/MainLayout.vue'
 import { getUsers, deleteUser, updateUser } from '../../services/users.js'
 import { getRoles, createRole, updateRole, deleteRole } from '../../services/roles.js'
 import { getPermissions } from '../../services/permissions.js'
+import { getErrorMessage } from '../../utils/errors.js'
 
 const router = useRouter()
 const tab = ref('users')
@@ -213,7 +214,7 @@ async function doDeleteUser() {
     users.value = users.value.filter(u => u.id !== userToDelete.value.id)
     userToDelete.value = null
   } catch (e) {
-    userError.value = e.response?.data?.message || 'Erro ao excluir usuário.'
+    userError.value = getErrorMessage(e, 'Erro ao excluir usuário.')
     userToDelete.value = null
   } finally {
     deleting.value = false
@@ -256,7 +257,7 @@ async function confirmRoleChange(user) {
     if (idx !== -1) users.value[idx] = normalized
     editingRoleUserId.value = null
   } catch (e) {
-    userRoleChangeError.value = e.response?.data?.message || 'Erro ao alterar o cargo do usuário.'
+    userRoleChangeError.value = getErrorMessage(e, 'Erro ao alterar o cargo do usuário.')
   } finally {
     savingUserRole.value = false
   }
@@ -396,7 +397,7 @@ async function submitRole() {
   } catch (e) {
     if (e.response?.status === 409) roleFormErrors.name = 'Já existe uma função com esse nome.'
     else if (e.response?.status === 403) roleFormError.value = 'Funções de sistema precisam manter ao menos uma permissão.'
-    else roleFormError.value = e.response?.data?.message || 'Erro ao salvar função.'
+    else roleFormError.value = getErrorMessage(e, 'Erro ao salvar função.')
   } finally {
     savingRole.value = false
   }
@@ -424,7 +425,7 @@ async function doDeleteRole() {
     roles.value = roles.value.filter(r => r.id !== roleToDelete.value.id)
     roleToDelete.value = null
   } catch (e) {
-    rolesError.value = e.response?.data?.message || 'Erro ao excluir função.'
+    rolesError.value = getErrorMessage(e, 'Erro ao excluir função.')
     roleToDelete.value = null
   } finally {
     deletingRole.value = false

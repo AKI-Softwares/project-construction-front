@@ -87,7 +87,7 @@
               <span class="visit-sub">{{ visit.apartment?.building?.name || '—' }}</span>
             </div>
             <span :class="['status-badge', visit.status?.toLowerCase()]">
-              {{ traduzirStatus(visit.status) }}
+              {{ translateVisitStatus(visit.status) }}
             </span>
           </div>
         </div>
@@ -127,6 +127,8 @@ import { getBuildings } from '../../services/buildings.js'
 import { getApartments } from '../../services/apartments.js'
 import { getOverview } from '../../services/analytics.js'
 import { getVisits, getVisit } from '../../services/visits.js'
+import { normalizeVisit } from '../../utils/visit.js'
+import { translateVisitStatus } from '../../utils/status.js'
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -160,25 +162,10 @@ function safeNum(val) {
   return isNaN(n) ? 0 : n
 }
 
-function traduzirStatus(status) {
-  if (!status) return 'Desconhecido'
-  const s = status.toUpperCase()
-  if (s === 'PENDING') return 'Pendente'
-  if (s === 'FINALIZED') return 'Finalizada'
-  if (s === 'IN_PROGRESS' || s === 'ONGOING') return 'Em andamento'
-  return status
-}
-
 async function openVisit(id) {
   loadingVisit.value = true
   try {
-    const raw = await getVisit(id)
-    if (raw.checklist) {
-      raw.items = raw.checklist.items || []
-    } else {
-      raw.items = raw.items || []
-    }
-    selectedVisit.value = raw
+    selectedVisit.value = normalizeVisit(await getVisit(id))
   } catch (e) {
     console.error('Erro ao carregar vistoria:', e)
   } finally {
@@ -253,7 +240,7 @@ onMounted(async () => {
 .visit-title { font-size: 0.88rem; font-weight: 600; color: #1a1a2e; }
 .visit-sub { font-size: 0.78rem; color: #718096; }
 .status-badge { font-size: 0.75rem; font-weight: 700; padding: 4px 10px; border-radius: 12px; text-transform: uppercase; }
-.status-badge.pending { background: #fff3e0; color: #ef6c00; }
+.status-badge.not_started { background: #fff3e0; color: #ef6c00; }
 .status-badge.finalized { background: #e0f2f1; color: #004d40; }
 .status-badge.ongoing { background: #e8eaf6; color: #1a237e; }
 .progress-section { display: flex; flex-direction: column; gap: 10px; }

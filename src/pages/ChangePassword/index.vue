@@ -83,8 +83,10 @@
 import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { changePassword } from '../../services/auth.js'
+import { useAuthStore } from '../../store/auth.js'
 
 const router = useRouter()
+const authStore = useAuthStore()
 const currentPassword = ref('')
 const newPassword = ref('')
 const confirmPassword = ref('')
@@ -134,7 +136,7 @@ async function submit() {
     })
     
     // Após alterar com sucesso, limpamos o token antigo (com a flag ativa) para forçar o login novo e limpo
-    localStorage.removeItem('token')
+    authStore.logout()
     router.push('/reset-password/success')
   } catch (e) {
     const status = e.response?.status || e.status

@@ -114,6 +114,7 @@
 import { ref, reactive, computed, onMounted } from 'vue'
 import MainLayout from '../../components/Layout/MainLayout.vue'
 import { getServices, createService, updateService, deleteService } from '../../services/services.js'
+import { getErrorMessage } from '../../utils/errors.js'
 
 const services = ref([])
 const loading = ref(true)
@@ -203,7 +204,7 @@ async function submitForm() {
     if (!editingService.value) showForm.value = false
   } catch (e) {
     if (e.response?.status === 409) formErrors.name = 'Já existe um serviço com esse nome.'
-    else formError.value = e.response?.data?.message || 'Erro ao salvar.'
+    else formError.value = getErrorMessage(e, 'Erro ao salvar.')
   } finally {
     saving.value = false
   }
@@ -222,7 +223,7 @@ async function doDelete() {
     services.value = services.value.filter(s => s.id !== serviceToDelete.value.id)
     serviceToDelete.value = null
   } catch (e) {
-    loadError.value = e.response?.data?.message || 'Erro ao excluir.'
+    loadError.value = getErrorMessage(e, 'Erro ao excluir.')
     serviceToDelete.value = null
   } finally {
     deleting.value = false
