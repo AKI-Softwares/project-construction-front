@@ -96,11 +96,14 @@
                     <FontAwesomeIcon :icon="['fas', 'check-double']" />
                     Resolver NC
                   </button>
+                  <span v-if="item.revisitValidation" :class="['validation-badge', `val-${item.revisitValidation.status.toLowerCase()}`]">
+                    {{ translateValidation(item.revisitValidation.status) }}
+                  </span>
                   <span :class="['item-badge', `badge-item-${item.status.toLowerCase()}`]">
                     {{ translateItemStatus(item.status) }}
                   </span>
                   <FontAwesomeIcon
-                    v-if="item.visitItems?.length"
+                    v-if="item.visitItems?.length || item.revisitPhotos?.length"
                     :icon="['fas', openItem === item.id ? 'chevron-up' : 'chevron-down']"
                     class="item-chevron"
                   />
@@ -108,7 +111,31 @@
               </div>
 
               <!-- Painel expansível: registros do inspetor -->
-              <div v-if="openItem === item.id && item.visitItems?.length" class="item-detail-panel">
+              <div v-if="openItem === item.id && (item.visitItems?.length || item.revisitPhotos?.length)" class="item-detail-panel">
+                <!-- Fotos da revisita (re-inspeção) -->
+                <div v-if="item.revisitPhotos?.length" class="visit-entry">
+                  <div class="visit-entry-header">
+                    <span class="visit-entry-inspector">
+                      <FontAwesomeIcon :icon="['fas', 'image']" />
+                      Fotos da revisita
+                    </span>
+                  </div>
+                  <div class="visit-entry-photos">
+                    <a
+                      v-for="photo in item.revisitPhotos"
+                      :key="photo.id || photo.url"
+                      :href="photo.url"
+                      target="_blank"
+                      rel="noopener"
+                      class="photo-thumb-link"
+                    >
+                      <img :src="photo.url" alt="Foto da revisita" class="photo-thumb" loading="lazy" />
+                    </a>
+                  </div>
+                  <p v-if="item.revisitValidation?.status === 'NEEDS_HUMAN'" class="visit-entry-desc">
+                    Aguardando validação do gestor em Re-inspeções.
+                  </p>
+                </div>
                 <div
                   v-for="vi in item.visitItems"
                   :key="vi.id"
@@ -271,6 +298,17 @@ function translateItemStatus(status) {
   return map[status] || status
 }
 
+function translateValidation(status) {
+  const map = {
+    PENDING_AI: 'IA analisando',
+    AI_APPROVED: 'Aprovada pela IA',
+    NEEDS_HUMAN: 'Aguardando gestor',
+    HUMAN_APPROVED: 'Aprovada',
+    HUMAN_REJECTED: 'Reprovada',
+  }
+  return map[status] || status
+}
+
 function formatDate(date) {
   if (!date) return '—'
   return new Date(date).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
@@ -323,7 +361,22 @@ onMounted(async () => {
 
     // A API /visits/:id retorna { id, status, apartment, user, checklist: { id, items[] } }
     // Normalizamos para que o template continue usando visit.value.items e visit.value.status
-    if (raw.checklist) {
+    if (raw.rooms) {
+      // Formato atual do back (agrupado por cômodo): rooms[].items[] com
+      // serviceName, nonConformity, revisitPhotos e revisitValidation.
+      raw.items = raw.rooms.flatMap((room) =>
+        (room.items || []).map((it) => ({
+          ...it,
+          status: it.status || 'PENDING',
+          apartmentRoomService: {
+            apartmentRoom: { name: room.name },
+            service: { name: it.serviceName },
+          },
+          visitItems: it.nonConformity ? [{ id: it.id, nonConformity: it.nonConformity }] : [],
+        }))
+      )
+      checklistId.value = raw.checklistId ?? raw.id
+    } else if (raw.checklist) {
       raw.items = raw.checklist.items || []
       checklistId.value = raw.checklist.id
     } else {
@@ -544,6 +597,11 @@ onMounted(async () => {
 }
 .badge-item-pending { background: #f0f0f0; color: #888; }
 .badge-item-ok { background: #e0faf6; color: #00897b; }
+.validation-badge { padding: 3px 10px; border-radius: 12px; font-size: 0.72rem; font-weight: 700; white-space: nowrap; }
+.val-pending_ai { background: #e3f2fd; color: #1976d2; }
+.val-needs_human { background: #fff3e0; color: #b8860b; }
+.val-ai_approved, .val-human_approved { background: #e0faf6; color: #00897b; }
+.val-human_rejected { background: #fdecea; color: #c0392b; }
 .badge-item-nok { background: #fdecea; color: #c0392b; }
 
 /* Painel de detalhes do item (visitItems) */

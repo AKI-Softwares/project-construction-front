@@ -39,6 +39,79 @@
       </div>
     </div>
 
+    <!-- Validações de revisita aguardando revisão do gestor -->
+    <section v-if="pendingValidations.length || reviewError" class="review-section">
+      <h3 class="review-title">
+        Fotos aguardando validação
+        <span class="review-count">{{ pendingValidations.length }}</span>
+      </h3>
+      <div v-if="reviewError" class="state error">{{ reviewError }}</div>
+
+      <div v-for="v in pendingValidations" :key="v.id" class="review-card">
+        <div class="review-head">
+          <div>
+            <strong>{{ v.visitItem?.checklistItem?.apartmentRoomService?.service?.name || 'Serviço' }}</strong>
+            <span class="review-room"> · {{ v.visitItem?.checklistItem?.apartmentRoomService?.apartmentRoom?.name || 'Cômodo' }}</span>
+          </div>
+          <router-link :to="`/visits/${v.visitItem?.visitId}`" class="review-link">Ver vistoria</router-link>
+        </div>
+
+        <p v-if="v.nonConformity?.description" class="review-nc">NC: {{ v.nonConformity.description }}</p>
+
+        <div class="review-photos">
+          <div class="review-col">
+            <span class="review-label">Antes (NC)</span>
+            <div class="review-thumbs">
+              <a v-for="p in v.nonConformity?.photos || []" :key="p.id" :href="p.url" target="_blank" rel="noopener">
+                <img :src="p.url" alt="Foto antes" class="review-thumb" loading="lazy" />
+              </a>
+              <span v-if="!v.nonConformity?.photos?.length" class="review-empty">Sem fotos</span>
+            </div>
+          </div>
+          <div class="review-col">
+            <span class="review-label">Depois (revisita)</span>
+            <div class="review-thumbs">
+              <a v-for="p in v.visitItem?.revisitPhotos || []" :key="p.id" :href="p.url" target="_blank" rel="noopener">
+                <img :src="p.url" alt="Foto depois" class="review-thumb" loading="lazy" />
+              </a>
+              <span v-if="!v.visitItem?.revisitPhotos?.length" class="review-empty">Sem fotos</span>
+            </div>
+          </div>
+        </div>
+
+        <p class="review-ai">
+          <template v-if="v.aiResult">
+            <strong>IA:</strong>
+            {{ v.aiResult.resolved ? 'indica corrigido' : 'indica NÃO corrigido' }}
+            ({{ Math.round((v.aiResult.confidence ?? 0) * 100) }}% de confiança)
+            <span v-if="v.aiResult.reasoning"> — {{ v.aiResult.reasoning }}</span>
+          </template>
+          <template v-else>
+            <strong>IA:</strong> sem laudo (a análise automática falhou). Avalie as fotos manualmente.
+          </template>
+        </p>
+
+        <div v-if="rejectingId === v.id" class="review-reject-box">
+          <textarea v-model="rejectNote" maxlength="1000" placeholder="Motivo da reprovação (opcional)"></textarea>
+        </div>
+
+        <div class="review-actions">
+          <template v-if="rejectingId === v.id">
+            <button class="btn-cancel" :disabled="reviewingId === v.id" @click="rejectingId = null">Cancelar</button>
+            <button class="btn-reject" :disabled="reviewingId === v.id" @click="reject(v)">
+              {{ reviewingId === v.id ? 'Salvando...' : 'Confirmar reprovação' }}
+            </button>
+          </template>
+          <template v-else>
+            <button class="btn-reject" :disabled="reviewingId === v.id" @click="startReject(v)">Reprovar</button>
+            <button class="btn-approve" :disabled="reviewingId === v.id" @click="approve(v)">
+              {{ reviewingId === v.id ? 'Salvando...' : 'Aprovar correção' }}
+            </button>
+          </template>
+        </div>
+      </div>
+    </section>
+
     <div v-if="loading" class="state">Carregando...</div>
     <div v-if="loadError" class="state error">{{ loadError }}</div>
     <div v-if="assignError" class="state error">{{ assignError }}</div>
@@ -101,6 +174,56 @@ import { getUsers } from '../../services/users.js'
 import { getRoles } from '../../services/roles.js'
 import { getBuildings } from '../../services/buildings.js'
 import { filterUsersByPermission } from '../../utils/permissions.js'
+import {
+  getRevisitValidations,
+  approveRevisitValidation,
+  rejectRevisitValidation,
+} from '../../services/revisitValidations.js'
+
+// Validações de revisita aguardando revisão humana (NEEDS_HUMAN)
+const pendingValidations = ref([])
+const reviewError = ref('')
+const reviewingId = ref(null)
+const rejectingId = ref(null)
+const rejectNote = ref('')
+
+async function loadPendingValidations() {
+  try {
+    pendingValidations.value = await getRevisitValidations('NEEDS_HUMAN')
+  } catch (e) {
+    // 403 = perfil sem acesso de admin: esconde a seção sem poluir a tela
+    if (e.response?.status !== 403) {
+      reviewError.value = e.response?.data?.message || 'Erro ao carregar validações de fotos.'
+    }
+  }
+}
+
+async function runReview(v, action) {
+  reviewingId.value = v.id
+  reviewError.value = ''
+  try {
+    await action()
+    pendingValidations.value = pendingValidations.value.filter((x) => x.id !== v.id)
+    rejectingId.value = null
+    rejectNote.value = ''
+    loadReinspections()
+  } catch (e) {
+    reviewError.value = e.response?.status === 409
+      ? 'Esta validação já foi tratada. Atualizando a lista.'
+      : e.response?.data?.message || 'Erro ao salvar a revisão.'
+    if (e.response?.status === 409) loadPendingValidations()
+  } finally {
+    reviewingId.value = null
+  }
+}
+
+const approve = (v) => runReview(v, () => approveRevisitValidation(v.id))
+const reject = (v) => runReview(v, () => rejectRevisitValidation(v.id, rejectNote.value.trim()))
+
+function startReject(v) {
+  rejectingId.value = v.id
+  rejectNote.value = ''
+}
 
 const reinspections = ref([])
 const users = ref([])
@@ -191,6 +314,7 @@ async function assignReinspection(visit, userId) {
 }
 
 onMounted(async () => {
+  loadPendingValidations()
   try {
     const [reinsps, listaUsers, listaRoles, listaBuildings] = await Promise.all([
       getReinspections(),
@@ -244,4 +368,27 @@ onMounted(async () => {
   outline: none;
 }
 .reassign-inline select:disabled { background: #f0f0f0; color: #aaa; cursor: not-allowed; }
+
+.review-section { margin-bottom: 28px; }
+.review-title { font-size: 1rem; color: #1a1a2e; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+.review-count { background: #fff3e0; color: #b8860b; font-size: 0.75rem; font-weight: 700; padding: 2px 10px; border-radius: 12px; }
+.review-card { background: #fff; border: 1px solid #f0e2c4; border-left: 4px solid #e8920c; border-radius: 10px; padding: 16px 20px; margin-bottom: 12px; }
+.review-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.review-room { color: #888; }
+.review-link { font-size: 0.82rem; color: #00897b; font-weight: 600; text-decoration: none; }
+.review-nc { margin: 8px 0 0; font-size: 0.85rem; color: #555; }
+.review-photos { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 12px; }
+.review-label { display: block; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; color: #888; margin-bottom: 6px; }
+.review-thumbs { display: flex; flex-wrap: wrap; gap: 8px; }
+.review-thumb { width: 140px; height: 110px; object-fit: cover; border-radius: 8px; border: 1px solid #ddd; display: block; }
+.review-empty { font-size: 0.82rem; color: #bbb; font-style: italic; }
+.review-ai { margin: 12px 0 0; font-size: 0.85rem; color: #444; }
+.review-reject-box textarea { width: 100%; min-height: 70px; margin-top: 10px; padding: 10px; border: 1px solid #ddd; border-radius: 8px; font: inherit; box-sizing: border-box; }
+.review-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 12px; }
+.review-actions button { padding: 8px 18px; border-radius: 8px; border: none; font-weight: 700; font-size: 0.84rem; cursor: pointer; }
+.review-actions button:disabled { opacity: 0.6; cursor: not-allowed; }
+.btn-approve { background: #00897b; color: #fff; }
+.btn-reject { background: #fdecea; color: #c0392b; }
+.btn-cancel { background: #eee; color: #555; }
+@media (max-width: 720px) { .review-photos { grid-template-columns: 1fr; } }
 </style>
