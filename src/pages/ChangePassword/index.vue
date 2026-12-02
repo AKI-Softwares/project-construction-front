@@ -130,11 +130,8 @@ async function submit() {
   loading.value = true
   error.value = ''
   try {
-    await changePassword({
-      currentPassword: currentPassword.value,
-      newPassword: newPassword.value
-    })
-    
+    await changePassword(currentPassword.value, newPassword.value)
+
     // Após alterar com sucesso, limpamos o token antigo (com a flag ativa) para forçar o login novo e limpo
     authStore.logout()
     router.push('/reset-password/success')
