@@ -118,36 +118,35 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import MainLayout from '../../components/Layout/MainLayout.vue'
 import VisitModal from '../../components/Layout/VisitModal.vue'
 import { useAuthStore } from '../../store/auth'
-import { getBuildings } from '../../services/buildings.js'
-import { getApartments } from '../../services/apartments.js'
-import { getOverview } from '../../services/analytics.js'
-import { getVisits, getVisit } from '../../services/visits.js'
-import { normalizeVisit } from '../../utils/visit.js'
+import { useBuildingsQuery, useApartmentsQuery, useOverviewQuery } from '../../queries/useReferenceQueries.js'
+import { useVisitsQuery, fetchVisitDetail } from '../../queries/useVisitQueries.js'
 import { translateVisitStatus } from '../../utils/status.js'
 
 const router = useRouter()
 const authStore = useAuthStore()
 
-const loading = ref(true)
-const isRich = ref(false)
-const buildings = ref([])
-const apartments = ref([])
-const recentVisits = ref([])
-const totalCalculatedVisits = ref(0)
-const finalizedCount = ref(0)
+const { data: buildings, isLoading: loadingBuildings } = useBuildingsQuery()
+const { data: apartments, isLoading: loadingApartments } = useApartmentsQuery()
+const { data: visits, isLoading: loadingVisits } = useVisitsQuery()
+const { data: overviewData, isLoading: loadingOverview } = useOverviewQuery()
+
+const loading = computed(() => loadingBuildings.value || loadingApartments.value || loadingVisits.value || loadingOverview.value)
+
+// /analytics só responde para admin da empresa: sem dados, os cards ficam com "—"
+const isRich = computed(() => !!overviewData.value)
+const overview = computed(() => overviewData.value ?? { visitsFinalized: 0, visitsPending: 0, totalNonConformities: 0 })
+
+const recentVisits = computed(() => visits.value.slice(0, 4))
+const totalCalculatedVisits = computed(() => visits.value.length)
+const finalizedCount = computed(() => visits.value.filter(visit => visit.status?.toUpperCase() === 'FINALIZED').length)
+
 const selectedVisit = ref(null)
 const loadingVisit = ref(false)
-
-const overview = ref({
-  visitsFinalized: 0,
-  visitsPending: 0,
-  totalNonConformities: 0
-})
 
 const totalBuildings = computed(() => buildings.value.length)
 const totalApartments = computed(() => apartments.value.length)
@@ -165,46 +164,13 @@ function safeNum(val) {
 async function openVisit(id) {
   loadingVisit.value = true
   try {
-    selectedVisit.value = normalizeVisit(await getVisit(id))
+    selectedVisit.value = await fetchVisitDetail(id)
   } catch (e) {
     console.error('Erro ao carregar vistoria:', e)
   } finally {
     loadingVisit.value = false
   }
 }
-
-onMounted(async () => {
-  try {
-    const [b, a, v] = await Promise.allSettled([
-      getBuildings(),
-      getApartments(),
-      getVisits()
-    ])
-    
-    if (b.status === 'fulfilled') buildings.value = b.value
-    if (a.status === 'fulfilled') apartments.value = a.value
-    if (v.status === 'fulfilled' && v.value) {
-      const listaVisitas = Array.isArray(v.value) ? v.value : []
-      recentVisits.value = listaVisitas.slice(0, 4)
-      totalCalculatedVisits.value = listaVisitas.length
-      finalizedCount.value = listaVisitas.filter(visit => visit.status?.toUpperCase() === 'FINALIZED').length
-    }
-
-    try {
-      const ov = await getOverview()
-      if (ov) {
-        overview.value = ov
-        isRich.value = true
-      }
-    } catch {
-      isRich.value = false
-    }
-  } catch (e) {
-    console.error('Erro ao carregar dados da Home:', e)
-  } finally {
-    loading.value = false
-  }
-})
 </script>
 
 <style scoped>

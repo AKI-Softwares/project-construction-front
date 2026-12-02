@@ -111,14 +111,15 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed } from 'vue'
 import MainLayout from '../../components/Layout/MainLayout.vue'
-import { getServices, createService, updateService, deleteService } from '../../services/services.js'
+import { createService, updateService, deleteService } from '../../services/services.js'
+import { useServicesQuery } from '../../queries/useCatalogQueries.js'
 import { getErrorMessage } from '../../utils/errors.js'
 
-const services = ref([])
-const loading = ref(true)
-const loadError = ref('')
+const { data: services, isLoading: loading, error: servicesError } = useServicesQuery()
+const deleteError = ref('')
+const loadError = computed(() => deleteError.value || (servicesError.value ? 'Erro ao carregar serviços.' : ''))
 const activeCategory = ref(null)
 
 const DEFAULT_CATEGORIES = [
@@ -191,13 +192,9 @@ async function submitForm() {
       ...(form.description ? { description: form.description } : {}),
     }
     if (editingService.value) {
-      const updated = await updateService(editingService.value.id, data)
-      const idx = services.value.findIndex(s => s.id === editingService.value.id)
-      if (idx !== -1) services.value[idx] = updated
+      await updateService(editingService.value.id, data)
     } else {
-      const created = await createService(data)
-      services.value.push(created)
-      services.value.sort((a, b) => a.name.localeCompare(b.name))
+      await createService(data)
     }
     formSuccess.value = true
     form.name = ''; form.category = ''; form.description = ''
@@ -220,25 +217,14 @@ async function doDelete() {
   deleting.value = true
   try {
     await deleteService(serviceToDelete.value.id)
-    services.value = services.value.filter(s => s.id !== serviceToDelete.value.id)
     serviceToDelete.value = null
   } catch (e) {
-    loadError.value = getErrorMessage(e, 'Erro ao excluir.')
+    deleteError.value = getErrorMessage(e, 'Erro ao excluir.')
     serviceToDelete.value = null
   } finally {
     deleting.value = false
   }
 }
-
-onMounted(async () => {
-  try {
-    services.value = await getServices()
-  } catch (e) {
-    loadError.value = 'Erro ao carregar serviços.'
-  } finally {
-    loading.value = false
-  }
-})
 </script>
 
 <style scoped>

@@ -135,16 +135,16 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import MainLayout from '../../components/Layout/MainLayout.vue'
-import { getBuildings } from '../../services/buildings.js'
+import { useBuildingsQuery } from '../../queries/useReferenceQueries.js'
 import { getApartments } from '../../services/apartments.js'
 import { getChecklistByApartment } from '../../services/checklists.js'
 
 const router = useRouter()
 
-const empreendimentos = ref([])
+const { data: empreendimentos } = useBuildingsQuery()
 const selectedBuildingId = ref('')
 const carregando = ref(false)
 const gerandoPdf = ref(false)
@@ -459,14 +459,6 @@ async function downloadPdf() {
     gerandoPdf.value = false
   }
 }
-
-onMounted(async () => {
-  try {
-    empreendimentos.value = await getBuildings() || []
-  } catch (e) {
-    console.error('Erro ao buscar empreendimentos:', e)
-  }
-})
 
 async function gerarRelatorioReal() {
   if (!selectedBuildingId.value) {

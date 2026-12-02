@@ -132,7 +132,7 @@
       <div class="assign-filters">
         <div class="control-group">
           <label>Empreendimento</label>
-          <select v-model="assignBuildingId" @change="loadAssignApartments">
+          <select v-model="assignBuildingId" @change="clearAssignFeedback">
             <option value="">Selecione um empreendimento</option>
             <option v-for="b in buildings" :key="b.id" :value="b.id">{{ b.name }}</option>
           </select>
@@ -191,18 +191,15 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import MainLayout from '../../components/Layout/MainLayout.vue'
 import VisitModal from '../../components/Layout/VisitModal.vue'
-import { getVisits, getVisit, createVisit, assignInspectorToVisit } from '../../services/visits.js'
+import { createVisit, assignInspectorToVisit } from '../../services/visits.js'
 import { getChecklistByApartment } from '../../services/checklists.js'
-import { getBuildings } from '../../services/buildings.js'
-import { getApartments } from '../../services/apartments.js'
-import { getUsers } from '../../services/users.js'
-import { getRoles } from '../../services/roles.js'
+import { useVisitsQuery, fetchVisitDetail } from '../../queries/useVisitQueries.js'
+import { useBuildingsQuery, useUsersQuery, useRolesQuery, useApartmentsQuery } from '../../queries/useReferenceQueries.js'
 import { filterUsersByPermission } from '../../utils/permissions.js'
-import { normalizeVisit } from '../../utils/visit.js'
 import { translateVisitStatus } from '../../utils/status.js'
 import { getErrorMessage } from '../../utils/errors.js'
 
@@ -210,9 +207,12 @@ const route = useRoute()
 
 const selectedVisit = ref(null)
 const loadingVisit = ref(false)
-const loading = ref(true)
-const error = ref('')
-const visits = ref([])
+const {
+  data: visits,
+  isLoading: loading,
+  error: visitsError,
+} = useVisitsQuery()
+const error = computed(() => (visitsError.value ? getErrorMessage(visitsError.value, 'Erro ao carregar vistorias.') : ''))
 
 // ─── Tab: lista de vistorias ──────────────────────────────────
 const activeTab = ref(route.query.tab === 'assign' ? 'assign' : 'list')
@@ -290,7 +290,7 @@ function formatDate(date) {
 async function openVisit(id) {
   loadingVisit.value = true
   try {
-    selectedVisit.value = normalizeVisit(await getVisit(id))
+    selectedVisit.value = await fetchVisitDetail(id)
   } catch (e) {
     console.error('Erro ao carregar vistoria:', e)
   } finally {
@@ -298,24 +298,21 @@ async function openVisit(id) {
   }
 }
 
-async function reloadVisits() {
-  try {
-    visits.value = await getVisits()
-  } catch (e) {
-    console.error('Erro ao recarregar vistorias:', e)
-  }
-}
-
 // ─── Tab: abrir vistoria (atribuição de inspetor) ─────────────
 // Movido de Buildings/index.vue: a atribuição de inspetor pertence ao
 // domínio de Vistorias, não de Empreendimentos. Buildings continua
 // mostrando os apartamentos (visão/edição), mas sem a ação de atribuir.
-const buildings = ref([])
-const users = ref([])
-const roles = ref([])
+const { data: buildings } = useBuildingsQuery()
+const { data: users } = useUsersQuery()
+const { data: roles } = useRolesQuery()
 const assignBuildingId = ref(route.query.buildingId ? Number(route.query.buildingId) : '')
 const assignApartments = ref([])
-const loadingAssignApts = ref(false)
+// Só busca depois de escolhido um empreendimento (id vazio mantém a query desabilitada)
+const {
+  data: buildingApartments,
+  isLoading: loadingAssignApts,
+  error: assignApartmentsError,
+} = useApartmentsQuery(assignBuildingId)
 const assignSuccess = ref('')
 const assignError = ref('')
 
@@ -342,26 +339,26 @@ function apartmentVisitInfo(apt) {
   return lookupVisitInfo(apt)
 }
 
-async function loadAssignApartments() {
+// Trocar de empreendimento limpa os avisos da atribuição anterior
+function clearAssignFeedback() {
   assignSuccess.value = ''
   assignError.value = ''
-  if (!assignBuildingId.value) {
-    assignApartments.value = []
-    return
-  }
-  loadingAssignApts.value = true
-  try {
-    const apts = await getApartments(assignBuildingId.value)
-    assignApartments.value = (apts || []).map((apt) => {
-      const info = lookupVisitInfo(apt)
-      return { ...apt, currentInspectorId: info.activeInspectorId || null }
-    })
-  } catch (e) {
-    assignError.value = 'Erro ao carregar apartamentos deste empreendimento.'
-  } finally {
-    loadingAssignApts.value = false
-  }
 }
+
+// Cruza apartamentos do empreendimento com as vistorias para saber o inspetor ativo de cada um;
+// refaz quando qualquer um dos dois muda (ex.: depois de atribuir um inspetor).
+watch([buildingApartments, visits, assignBuildingId], () => {
+  assignApartments.value = assignBuildingId.value
+    ? buildingApartments.value.map((apt) => ({
+        ...apt,
+        currentInspectorId: lookupVisitInfo(apt).activeInspectorId || null,
+      }))
+    : []
+}, { immediate: true })
+
+watch(assignApartmentsError, (failure) => {
+  if (failure) assignError.value = 'Erro ao carregar apartamentos deste empreendimento.'
+})
 
 async function assignInline(apt, userId) {
   if (!userId) return
@@ -392,7 +389,7 @@ async function assignInline(apt, userId) {
     apt.currentInspectorId = Number(userId)
     assignSuccess.value = 'Vistoriador atribuído com sucesso!'
     setTimeout(() => { assignSuccess.value = '' }, 3000)
-    await reloadVisits() // mantém a lista/contadores da aba "Vistorias" em dia
+    // createVisit e assignInspectorToVisit já invalidam as vistorias: a lista/contadores atualizam sozinhos
   } catch (e) {
     const status = e.response?.status
     if (status === 422) {
@@ -408,21 +405,6 @@ async function assignInline(apt, userId) {
     }
   }
 }
-
-onMounted(async () => {
-  try {
-    const [v, b, u, r] = await Promise.all([getVisits(), getBuildings(), getUsers(), getRoles()])
-    visits.value = v
-    buildings.value = b
-    users.value = u
-    roles.value = r
-    if (assignBuildingId.value) await loadAssignApartments()
-  } catch (e) {
-    error.value = getErrorMessage(e, 'Erro ao carregar vistorias.')
-  } finally {
-    loading.value = false
-  }
-})
 </script>
 
 <style scoped>

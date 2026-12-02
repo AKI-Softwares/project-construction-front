@@ -23,15 +23,29 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
-import { me } from '../../services/auth.js'
+import { computed } from 'vue'
+import { useMeQuery } from '../../queries/useReferenceQueries.js'
 
 defineProps({
   titulo: { type: String, default: 'Dashboard' }
 })
 defineEmits(['toggle-menu'])
 
-const user = ref({ name: '', role: null })
+const { data: profile, isError } = useMeQuery()
+
+// Se /auth/me falhar, cai para os dados do próprio token.
+const tokenFallback = computed(() => {
+  try {
+    const token = localStorage.getItem('token')
+    if (!token) return null
+    const payload = JSON.parse(atob(token.split('.')[1]))
+    return { name: payload.name || 'Usuário', role: { name: payload.role || '' } }
+  } catch {
+    return null
+  }
+})
+
+const user = computed(() => profile.value ?? (isError.value ? tokenFallback.value : null) ?? { name: '', role: null })
 
 const initials = computed(() => {
   if (!user.value.name) return '?'
@@ -41,20 +55,6 @@ const initials = computed(() => {
     .map(n => n[0])
     .join('')
     .toUpperCase()
-})
-
-onMounted(async () => {
-  try {
-    user.value = await me()
-  } catch (e) {
-    try {
-      const token = localStorage.getItem('token')
-      if (token) {
-        const payload = JSON.parse(atob(token.split('.')[1]))
-        user.value = { name: payload.name || 'Usuário', role: { name: payload.role || '' } }
-      }
-    } catch {}
-  }
 })
 </script>
 

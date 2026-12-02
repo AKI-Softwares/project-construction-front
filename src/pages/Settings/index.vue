@@ -68,12 +68,11 @@
 <script setup>
 
 
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch } from 'vue'
 import MainLayout from '../../components/Layout/MainLayout.vue'
 import { useAuthStore } from '../../store/auth'
 
-// Importa os arquivos inteiros como objetos para garantir compatibilidade com as funções exportadas
-import { me } from '../../services/auth'
+import { useMeQuery } from '../../queries/useReferenceQueries.js'
 import { updateUser } from '../../services/users'
 
 const authStore = useAuthStore()
@@ -98,34 +97,23 @@ const company = ref({
 // Backup para o botão "Cancelar"
 const originalUser = ref({ ...userProfile.value })
 
-onMounted(async () => {
-  await carregarDadosUsuario()
-})
+// Formulário editável preenchido a partir do /auth/me (cache compartilhado com o Header).
+const { data: profile } = useMeQuery()
 
-async function carregarDadosUsuario() {
-  try {
-    if (typeof me === 'function') {
-      const userData = await me()
-      
-      if (userData) {
-        userProfile.value.id = userData.id
-        userProfile.value.name = userData.name || ''
-        userProfile.value.email = userData.email || ''
+watch(profile, (userData) => {
+  if (!userData) return
+  userProfile.value.id = userData.id
+  userProfile.value.name = userData.name || ''
+  userProfile.value.email = userData.email || ''
 
-        if (userData.company) {
-          company.value.name = userData.company.name || 'Minha Empresa'
-          company.value.slug = userData.company.slug || `empresa-${userData.companyId}`
-          company.value.status = userData.company.status || 'ACTIVE'
-          company.value.statusSince = userData.company.createdAt || null
-        }
-      }
-    }
-  } catch (error) {
-    console.error('Erro ao carregar dados do endpoint /auth/me:', error)
-  } finally {
-    originalUser.value = JSON.parse(JSON.stringify(userProfile.value))
+  if (userData.company) {
+    company.value.name = userData.company.name || 'Minha Empresa'
+    company.value.slug = userData.company.slug || `empresa-${userData.companyId}`
+    company.value.status = userData.company.status || 'ACTIVE'
+    company.value.statusSince = userData.company.createdAt || null
   }
-}
+  originalUser.value = JSON.parse(JSON.stringify(userProfile.value))
+}, { immediate: true })
 
 const statusDescription = computed(() => {
   const map = {

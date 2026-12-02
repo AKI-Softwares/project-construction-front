@@ -70,7 +70,7 @@
       <div v-if="selectedType" class="col-detail">
         <div class="col-header">
           <h2 class="col-title">{{ selectedType.name }}</h2>
-          <button class="btn-close" @click="selectedType = null">✕ Fechar</button>
+          <button class="btn-close" @click="selectedTypeId = null">✕ Fechar</button>
         </div>
 
         <div class="room-add">
@@ -194,21 +194,29 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, computed } from 'vue'
 import MainLayout from '../../components/Layout/MainLayout.vue'
 import {
-  getApartmentTypes, createApartmentType, updateApartmentType, deleteApartmentType,
+  createApartmentType, updateApartmentType, deleteApartmentType,
   addRoom as apiAddRoom, deleteRoom as apiDeleteRoom,
   getRoomServices, addRoomService, deleteRoomService,
 } from '../../services/apartmentTypes.js'
-import { getServices, createService } from '../../services/services.js'
+import { createService } from '../../services/services.js'
+import { useApartmentTypesQuery, useServicesQuery } from '../../queries/useCatalogQueries.js'
 import { getErrorMessage } from '../../utils/errors.js'
 
-const types = ref([])
-const catalogServices = ref([])
-const loading = ref(true)
-const loadError = ref('')
-const selectedType = ref(null)
+const { data: types, isLoading: loadingTypes, error: typesError } = useApartmentTypesQuery()
+const { data: catalogServices, isLoading: loadingServices, error: servicesError } = useServicesQuery()
+
+const loading = computed(() => loadingTypes.value || loadingServices.value)
+const deleteError = ref('')
+const loadError = computed(() =>
+  deleteError.value || (typesError.value || servicesError.value ? 'Erro ao carregar a estrutura de dados.' : '')
+)
+
+// Guarda só o id: o objeto vem da query e é atualizado sozinho após cada mutação
+const selectedTypeId = ref(null)
+const selectedType = computed(() => types.value.find(t => t.id === selectedTypeId.value) ?? null)
 const loadingRooms = ref(false)
 
 const showForm = ref(false)
@@ -250,13 +258,9 @@ async function submitForm() {
   try {
     const data = { name: form.name, ...(form.description ? { description: form.description } : {}) }
     if (editingType.value) {
-      const updated = await updateApartmentType(editingType.value.id, data)
-      const idx = types.value.findIndex(t => t.id === editingType.value.id)
-      if (idx !== -1) types.value[idx] = updated
-      if (selectedType.value?.id === editingType.value.id) selectedType.value = updated
+      await updateApartmentType(editingType.value.id, data)
     } else {
-      const created = await createApartmentType(data)
-      types.value.push(created)
+      await createApartmentType(data)
     }
     formSuccess.value = true
     form.name = ''; form.description = ''
@@ -279,11 +283,10 @@ async function doDelete() {
   deleting.value = true
   try {
     await deleteApartmentType(typeToDelete.value.id)
-    types.value = types.value.filter(t => t.id !== typeToDelete.value.id)
-    if (selectedType.value?.id === typeToDelete.value.id) selectedType.value = null
+    if (selectedTypeId.value === typeToDelete.value.id) selectedTypeId.value = null
     typeToDelete.value = null
   } catch (e) {
-    loadError.value = getErrorMessage(e, 'Erro ao excluir.')
+    deleteError.value = getErrorMessage(e, 'Erro ao excluir.')
     typeToDelete.value = null
   } finally {
     deleting.value = false
@@ -291,7 +294,7 @@ async function doDelete() {
 }
 
 function selectType(t) {
-  selectedType.value = t
+  selectedTypeId.value = t.id
   // Carrega os serviços vinculados de cada cômodo existente
   if (t.rooms?.length) {
     t.rooms.forEach(room => loadRoomServices(t.id, room))
@@ -399,9 +402,7 @@ async function saveNewService(room) {
       name: form.name.trim(),
       ...(form.category?.trim() ? { category: form.category.trim() } : {}),
     })
-    // 2. Adiciona ao catálogo local
-    catalogServices.value.push(created)
-    // 3. Vincula direto ao cômodo
+    // 2. Vincula direto ao cômodo (createService já invalidou o catálogo)
     await addRoomService(selectedType.value.id, room.id, created.id)
     const linked = roomLinkedServices.value[room.id] ?? new Set()
     linked.add(created.id)
@@ -423,10 +424,6 @@ async function addRoom() {
   addingRoom.value = true
   try {
     const room = await apiAddRoom(selectedType.value.id, newRoomName.value.trim())
-    if (!selectedType.value.rooms) selectedType.value.rooms = []
-    selectedType.value.rooms.push(room)
-    const idx = types.value.findIndex(t => t.id === selectedType.value.id)
-    if (idx !== -1) types.value[idx].rooms = selectedType.value.rooms
     // Inicializa o estado de serviços para o novo cômodo (começa vazio)
     roomLinkedServices.value[room.id] = new Set()
     newRoomName.value = ''
@@ -440,31 +437,12 @@ async function addRoom() {
 async function removeRoom(room) {
   try {
     await apiDeleteRoom(selectedType.value.id, room.id)
-    selectedType.value.rooms = selectedType.value.rooms.filter(r => r.id !== room.id)
-    const idx = types.value.findIndex(t => t.id === selectedType.value.id)
-    if (idx !== -1) types.value[idx].rooms = selectedType.value.rooms
     // Limpa o estado de serviços do cômodo removido
     delete roomLinkedServices.value[room.id]
   } catch (e) {
     roomError.value = getErrorMessage(e, 'Erro ao remover cômodo.')
   }
 }
-
-onMounted(async () => {
-  try {
-    const [typesData, servicesData] = await Promise.all([
-      getApartmentTypes(),
-      getServices()
-    ])
-    types.value = typesData
-    catalogServices.value = servicesData
-  } catch (e) {
-    loadError.value = 'Erro ao carregar a estrutura de dados.'
-    console.error(e)
-  } finally {
-    loading.value = false
-  }
-})
 </script>
 
 <style scoped>

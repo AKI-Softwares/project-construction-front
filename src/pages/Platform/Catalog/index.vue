@@ -149,20 +149,21 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed } from 'vue'
 import MainLayout from '../../../components/Layout/MainLayout.vue'
 import {
-  getCatalogServices, createCatalogService, updateCatalogService, deleteCatalogService,
-  getCatalogApartmentTypes, createCatalogApartmentType, updateCatalogApartmentType, deleteCatalogApartmentType,
+  createCatalogService, updateCatalogService, deleteCatalogService,
+  createCatalogApartmentType, updateCatalogApartmentType, deleteCatalogApartmentType,
 } from '../../../services/platform.js'
+import { useCatalogServicesQuery, useCatalogApartmentTypesQuery } from '../../../queries/usePlatformQueries.js'
 import { getErrorMessage } from '../../../utils/errors.js'
 
 const tab = ref('services')
 
 // ─── Serviços ───────────────────────────────────────────────────
-const services = ref([])
-const loadingServices = ref(true)
-const servicesError = ref('')
+const { data: services, isLoading: loadingServices, error: servicesLoadError } = useCatalogServicesQuery()
+const servicesDeleteError = ref('')
+const servicesError = computed(() => servicesDeleteError.value || (servicesLoadError.value ? 'Erro ao carregar serviços.' : ''))
 
 const serviceCategories = computed(() => {
   const set = new Set(services.value.map(s => s.category).filter(Boolean))
@@ -198,13 +199,9 @@ async function submitService() {
       ...(serviceForm.description ? { description: serviceForm.description } : {}),
     }
     if (editingService.value) {
-      const updated = await updateCatalogService(editingService.value.id, data)
-      const idx = services.value.findIndex(s => s.id === editingService.value.id)
-      if (idx !== -1) services.value[idx] = updated
+      await updateCatalogService(editingService.value.id, data)
     } else {
-      const created = await createCatalogService(data)
-      services.value.push(created)
-      services.value.sort((a, b) => a.name.localeCompare(b.name))
+      await createCatalogService(data)
     }
     svcFormSuccess.value = true
     serviceForm.name = ''; serviceForm.category = ''; serviceForm.description = ''
@@ -225,10 +222,9 @@ async function doDeleteService() {
   deletingService.value = true
   try {
     await deleteCatalogService(serviceToDelete.value.id)
-    services.value = services.value.filter(s => s.id !== serviceToDelete.value.id)
     serviceToDelete.value = null
   } catch (e) {
-    servicesError.value = getErrorMessage(e, 'Erro ao excluir.')
+    servicesDeleteError.value = getErrorMessage(e, 'Erro ao excluir.')
     serviceToDelete.value = null
   } finally {
     deletingService.value = false
@@ -236,9 +232,9 @@ async function doDeleteService() {
 }
 
 // ─── Tipos de Apartamento ─────────────────────────────────────
-const apartmentTypes = ref([])
-const loadingTypes = ref(true)
-const typesError = ref('')
+const { data: apartmentTypes, isLoading: loadingTypes, error: typesLoadError } = useCatalogApartmentTypesQuery()
+const typesDeleteError = ref('')
+const typesError = computed(() => typesDeleteError.value || (typesLoadError.value ? 'Erro ao carregar tipos.' : ''))
 
 const showTypeForm = ref(false)
 const editingType = ref(null)
@@ -264,13 +260,9 @@ async function submitType() {
   try {
     const data = { name: typeForm.name, ...(typeForm.description ? { description: typeForm.description } : {}) }
     if (editingType.value) {
-      const updated = await updateCatalogApartmentType(editingType.value.id, data)
-      const idx = apartmentTypes.value.findIndex(t => t.id === editingType.value.id)
-      if (idx !== -1) apartmentTypes.value[idx] = updated
+      await updateCatalogApartmentType(editingType.value.id, data)
     } else {
-      const created = await createCatalogApartmentType(data)
-      apartmentTypes.value.push(created)
-      apartmentTypes.value.sort((a, b) => a.name.localeCompare(b.name))
+      await createCatalogApartmentType(data)
     }
     typeFormSuccess.value = true
     typeForm.name = ''; typeForm.description = ''
@@ -291,26 +283,14 @@ async function doDeleteType() {
   deletingType.value = true
   try {
     await deleteCatalogApartmentType(typeToDelete.value.id)
-    apartmentTypes.value = apartmentTypes.value.filter(t => t.id !== typeToDelete.value.id)
     typeToDelete.value = null
   } catch (e) {
-    typesError.value = getErrorMessage(e, 'Erro ao excluir.')
+    typesDeleteError.value = getErrorMessage(e, 'Erro ao excluir.')
     typeToDelete.value = null
   } finally {
     deletingType.value = false
   }
 }
-
-onMounted(async () => {
-  const [s, t] = await Promise.allSettled([getCatalogServices(), getCatalogApartmentTypes()])
-  if (s.status === 'fulfilled') services.value = s.value
-  else servicesError.value = 'Erro ao carregar serviços.'
-  loadingServices.value = false
-
-  if (t.status === 'fulfilled') apartmentTypes.value = t.value
-  else typesError.value = 'Erro ao carregar tipos.'
-  loadingTypes.value = false
-})
 </script>
 
 <style scoped>

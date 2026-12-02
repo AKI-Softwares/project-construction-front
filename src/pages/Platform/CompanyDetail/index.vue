@@ -84,10 +84,11 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted, onUnmounted } from 'vue'
+import { ref, reactive, computed, watch, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import MainLayout from '../../../components/Layout/MainLayout.vue'
-import { getCompany, updateCompany, updateCompanyStatus } from '../../../services/platform.js'
+import { updateCompany, updateCompanyStatus } from '../../../services/platform.js'
+import { useCompanyQuery } from '../../../queries/usePlatformQueries.js'
 
 import { useAuthStore } from '../../../store/auth.js'
 import { getErrorMessage } from '../../../utils/errors.js'
@@ -97,9 +98,14 @@ const route = useRoute()
 const router = useRouter()
 const companyId = Number(route.params.id)
 
-const company = ref(null)
-const loading = ref(true)
-const loadError = ref('')
+// Platform Admin entra no contexto desta empresa. Precisa acontecer ANTES das queries
+// da tela (e dos filhos) serem criadas: setActiveCompany limpa o cache e o header
+// X-Company-Id das requisições vem do activeCompanyId.
+authStore.setActiveCompany(companyId)
+
+const { data: company, isLoading: loading, error: companyError } = useCompanyQuery(companyId)
+const actionError = ref('')
+const loadError = computed(() => actionError.value || (companyError.value ? getErrorMessage(companyError.value, 'Erro ao carregar empresa.') : ''))
 
 function statusLabel(status) {
   return { ACTIVE: 'Ativa', PENDING: 'Pendente', SUSPENDED: 'Suspensa' }[status] || status
@@ -116,9 +122,9 @@ const changingStatus = ref(false)
 async function changeStatus(newStatus) {
   changingStatus.value = true
   try {
-    company.value = await updateCompanyStatus(companyId, newStatus)
+    await updateCompanyStatus(companyId, newStatus)
   } catch (e) {
-    loadError.value = getErrorMessage(e, 'Erro ao alterar status.')
+    actionError.value = getErrorMessage(e, 'Erro ao alterar status.')
   } finally {
     changingStatus.value = false
   }
@@ -134,7 +140,7 @@ async function saveEdit() {
   editError.value = ''
   editSuccess.value = false
   try {
-    company.value = await updateCompany(companyId, { name: editForm.name, slug: editForm.slug })
+    await updateCompany(companyId, { name: editForm.name, slug: editForm.slug })
     editSuccess.value = true
   } catch (e) {
     if (e.response?.status === 409) editError.value = 'Esse slug já está em uso.'
@@ -144,19 +150,12 @@ async function saveEdit() {
   }
 }
 
-onMounted(async () => {
-  // Platform Admin entra no contexto desta empresa
-  authStore.setActiveCompany(companyId)
-  try {
-    company.value = await getCompany(companyId)
-    editForm.name = company.value.name
-    editForm.slug = company.value.slug
-  } catch (e) {
-    loadError.value = getErrorMessage(e, 'Erro ao carregar empresa.')
-  } finally {
-    loading.value = false
-  }
-})
+// Preenche o formulário de edição quando a empresa carrega (e após salvar, com os dados do back)
+watch(company, (loaded) => {
+  if (!loaded) return
+  editForm.name = loaded.name
+  editForm.slug = loaded.slug
+}, { immediate: true })
 
 onUnmounted(() => {
   // Sai do contexto da empresa ao deixar a tela

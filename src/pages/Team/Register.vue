@@ -87,17 +87,16 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive } from 'vue'
 import { useRouter } from 'vue-router'
 import MainLayout from '../../components/Layout/MainLayout.vue'
 import { createUser } from '../../services/users.js'
-import { getRoles } from '../../services/roles.js'
+import { useRolesQuery } from '../../queries/useReferenceQueries.js'
 import { getErrorMessage } from '../../utils/errors.js'
 
 const router = useRouter()
 
-const roles = ref([])
-const loadingRoles = ref(true)
+const { data: roles, isLoading: loadingRoles } = useRolesQuery()
 const submitting = ref(false)
 const success = ref(false)
 const error = ref('')
@@ -172,16 +171,6 @@ async function submit() {
     submitting.value = false
   }
 }
-
-onMounted(async () => {
-  try {
-    roles.value = await getRoles()
-  } catch (e) {
-    console.error('Erro ao carregar funções:', e)
-  } finally {
-    loadingRoles.value = false
-  }
-})
 </script>
 
 <style scoped>

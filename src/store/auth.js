@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { clearCache } from '../utils/cache.js'
+import { queryClient } from '../lib/queryClient.js'
 
 function decodeToken(token) {
   try {
@@ -51,11 +51,11 @@ export const useAuthStore = defineStore('auth', {
       // Limpa empresa ativa ao trocar de token
       this.activeCompanyId = null
       localStorage.removeItem('activeCompanyId')
-      clearCache()
+      queryClient.clear()
     },
     setActiveCompany(companyId) {
       this.activeCompanyId = companyId
-      clearCache()
+      queryClient.clear()
       if (companyId) localStorage.setItem('activeCompanyId', companyId)
       else localStorage.removeItem('activeCompanyId')
     },
@@ -65,7 +65,7 @@ export const useAuthStore = defineStore('auth', {
       this.activeCompanyId = null
       localStorage.removeItem('token')
       localStorage.removeItem('activeCompanyId')
-      clearCache()
+      queryClient.clear()
     },
   },
 })

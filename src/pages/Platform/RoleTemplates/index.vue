@@ -119,17 +119,18 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed } from 'vue'
 import MainLayout from '../../../components/Layout/MainLayout.vue'
 import {
-  getRoleTemplates, createRoleTemplate, updateRoleTemplate, deleteRoleTemplate,
+  createRoleTemplate, updateRoleTemplate, deleteRoleTemplate,
 } from '../../../services/platform.js'
-import { getPermissions } from '../../../services/permissions.js'
+import { useRoleTemplatesQuery } from '../../../queries/usePlatformQueries.js'
+import { usePermissionsQuery } from '../../../queries/useReferenceQueries.js'
 import { getErrorMessage } from '../../../utils/errors.js'
 
-const templates = ref([])
-const loading = ref(true)
-const loadError = ref('')
+const { data: templates, isLoading: loading, error: templatesError } = useRoleTemplatesQuery()
+const deleteError = ref('')
+const loadError = computed(() => deleteError.value || (templatesError.value ? 'Erro ao carregar templates.' : ''))
 
 const showForm = ref(false)
 const editingTemplate = ref(null)
@@ -139,8 +140,7 @@ const formError = ref('')
 const form = reactive({ name: '', description: '', permissionIds: [] })
 const formErrors = reactive({ name: '', permissionIds: '' })
 
-const permissions = ref([])
-const loadingPermissions = ref(true)
+const { data: permissions, isLoading: loadingPermissions } = usePermissionsQuery()
 
 const permissionGroups = computed(() => {
   const map = new Map()
@@ -220,12 +220,9 @@ async function submitForm() {
       permissionIds: form.permissionIds.map(id => Number(id)).filter(id => !isNaN(id) && id > 0),
     }
     if (editingTemplate.value) {
-      const updated = await updateRoleTemplate(editingTemplate.value.id, data)
-      const idx = templates.value.findIndex(t => t.id === editingTemplate.value.id)
-      if (idx !== -1) templates.value[idx] = updated
+      await updateRoleTemplate(editingTemplate.value.id, data)
     } else {
-      const created = await createRoleTemplate(data)
-      templates.value.push(created)
+      await createRoleTemplate(data)
     }
     formSuccess.value = true
     form.name = ''; form.description = ''; form.permissionIds = []
@@ -248,25 +245,14 @@ async function doDelete() {
   deleting.value = true
   try {
     await deleteRoleTemplate(templateToDelete.value.id)
-    templates.value = templates.value.filter(t => t.id !== templateToDelete.value.id)
     templateToDelete.value = null
   } catch (e) {
-    loadError.value = getErrorMessage(e, 'Erro ao excluir.')
+    deleteError.value = getErrorMessage(e, 'Erro ao excluir.')
     templateToDelete.value = null
   } finally {
     deleting.value = false
   }
 }
-
-onMounted(async () => {
-  const [t, p] = await Promise.allSettled([getRoleTemplates(), getPermissions()])
-  if (t.status === 'fulfilled') templates.value = t.value
-  else loadError.value = 'Erro ao carregar templates.'
-  loading.value = false
-
-  if (p.status === 'fulfilled') permissions.value = p.value
-  loadingPermissions.value = false
-})
 </script>
 
 <style scoped>

@@ -1,5 +1,5 @@
 import api from './api.js'
-import { invalidateCache } from '../utils/cache.js'
+import { invalidateVisitData, invalidateNonConformities } from '../queries/invalidation.js'
 
 // Não existe uma rota "apartamento -> checklist" direta no back.
 // O fluxo real é: GET /checklists?apartmentId=X (lista, 0 ou 1 item, já que
@@ -21,8 +21,7 @@ export async function getChecklist(id) {
 
 export async function updateChecklistItem(checklistId, itemId, data) {
   const response = await api.patch(`/checklists/${checklistId}/items/${itemId}`, data)
-  invalidateCache('visits:')
-  invalidateCache('nonconformities:')
+  await Promise.all([invalidateVisitData(), invalidateNonConformities()])
   return response.data
 }
 

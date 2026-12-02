@@ -4,7 +4,7 @@
     <div class="filters-row no-print">
       <div class="control-group">
         <label>Empreendimento</label>
-        <select v-model="selectedBuildingId" @change="loadReinspections">
+        <select v-model="selectedBuildingId">
           <option value="">Todos</option>
           <option v-for="b in buildings" :key="b.id" :value="b.id">{{ b.name }}</option>
         </select>
@@ -12,7 +12,7 @@
 
       <div class="control-group">
         <label>Status</label>
-        <select v-model="selectedStatus" @change="loadReinspections">
+        <select v-model="selectedStatus">
           <option value="">Todos</option>
           <option value="NOT_STARTED">Não Iniciada</option>
           <option value="ONGOING">Em andamento</option>
@@ -22,7 +22,7 @@
 
       <div class="control-group">
         <label>Inspetor</label>
-        <select v-model="selectedInspectorId" @change="loadReinspections">
+        <select v-model="selectedInspectorId">
           <option value="">Todos</option>
           <option v-for="u in inspectorCandidates" :key="u.id" :value="u.id">{{ u.name }}</option>
         </select>
@@ -30,12 +30,12 @@
 
       <div class="control-group">
         <label>De</label>
-        <input type="date" v-model="dateFrom" @change="loadReinspections" />
+        <input type="date" v-model="dateFrom" />
       </div>
 
       <div class="control-group">
         <label>Até</label>
-        <input type="date" v-model="dateTo" @change="loadReinspections" />
+        <input type="date" v-model="dateTo" />
       </div>
     </div>
 
@@ -115,17 +115,17 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch } from 'vue'
 import MainLayout from '../../components/Layout/MainLayout.vue'
-import { getReinspections, assignInspectorToVisit } from '../../services/visits.js'
-import { getUsers } from '../../services/users.js'
-import { getRoles } from '../../services/roles.js'
-import { getBuildings } from '../../services/buildings.js'
+import { assignInspectorToVisit } from '../../services/visits.js'
+import { useBuildingsQuery, useUsersQuery, useRolesQuery } from '../../queries/useReferenceQueries.js'
+import { useReinspectionsQuery, useRevisitValidationsQuery } from '../../queries/useVisitQueries.js'
+import { queryClient } from '../../lib/queryClient.js'
+import { queryKeys } from '../../queries/keys.js'
 import { filterUsersByPermission } from '../../utils/permissions.js'
 import { translateVisitStatus } from '../../utils/status.js'
 import RevisitValidationCard from '../../components/Reinspections/RevisitValidationCard.vue'
 import {
-  getRevisitValidations,
   approveRevisitValidation,
   rejectRevisitValidation,
   reopenRevisitValidation,
@@ -133,7 +133,7 @@ import {
 import { getErrorMessage } from '../../utils/errors.js'
 
 // Validações de revisita (todas as decisões: gestor e IA), com abas e cards expansíveis
-const validations = ref([])
+const { data: validations, isSuccess: validationsLoaded, error: validationsError } = useRevisitValidationsQuery()
 const validationTab = ref('NEEDS_HUMAN')
 const openIds = ref([])
 const reviewError = ref('')
@@ -159,34 +159,31 @@ function toggleOpen(id) {
     : [...openIds.value, id]
 }
 
-async function loadValidations(first = false) {
-  try {
-    validations.value = await getRevisitValidations()
-    if (first) {
-      const pending = validations.value.filter(TAB_FILTERS.NEEDS_HUMAN)
-      openIds.value = pending.map((v) => v.id)
-      if (!pending.length) validationTab.value = 'ALL'
-    }
-  } catch (e) {
-    // 403 = perfil sem acesso de admin: esconde a seção sem poluir a tela
-    if (e.response?.status !== 403) {
-      reviewError.value = getErrorMessage(e, 'Erro ao carregar validações de fotos.')
-    }
+// Na primeira carga: abre os cards aguardando gestor (ou cai para "Todas" se não houver)
+watch(validationsLoaded, (loaded) => {
+  if (!loaded) return
+  const pending = validations.value.filter(TAB_FILTERS.NEEDS_HUMAN)
+  openIds.value = pending.map((v) => v.id)
+  if (!pending.length) validationTab.value = 'ALL'
+}, { immediate: true })
+
+// 403 = perfil sem acesso de admin: esconde a seção sem poluir a tela
+watch(validationsError, (e) => {
+  if (e && e.response?.status !== 403) {
+    reviewError.value = getErrorMessage(e, 'Erro ao carregar validações de fotos.')
   }
-}
+})
 
 async function runReview(v, action) {
   reviewingId.value = v.id
   reviewError.value = ''
   try {
     await action()
-    await loadValidations()
-    loadReinspections()
   } catch (e) {
     reviewError.value = e.response?.status === 409
       ? 'Esta validação já foi tratada. Atualizando a lista.'
       : getErrorMessage(e, 'Erro ao salvar a revisão.')
-    if (e.response?.status === 409) loadValidations()
+    if (e.response?.status === 409) queryClient.invalidateQueries({ queryKey: queryKeys.revisitValidations })
   } finally {
     reviewingId.value = null
   }
@@ -196,13 +193,10 @@ const approve = (v) => runReview(v, () => approveRevisitValidation(v.id))
 const reject = (v, note) => runReview(v, () => rejectRevisitValidation(v.id, note))
 const reopen = (v, note) => runReview(v, () => reopenRevisitValidation(v.id, note))
 
-const reinspections = ref([])
-const users = ref([])
-const roles = ref([])
-const buildings = ref([])
+const { data: users } = useUsersQuery()
+const { data: roles } = useRolesQuery()
+const { data: buildings } = useBuildingsQuery()
 
-const loading = ref(true)
-const loadError = ref('')
 const assignError = ref('')
 
 const selectedBuildingId = ref('')
@@ -210,6 +204,20 @@ const selectedStatus = ref('')
 const selectedInspectorId = ref('')
 const dateFrom = ref('')
 const dateTo = ref('')
+
+// Filtros reativos: mudar qualquer campo troca a chave da query e refaz a busca
+const filters = computed(() => {
+  const params = {}
+  if (selectedBuildingId.value) params.buildingId = Number(selectedBuildingId.value)
+  if (selectedStatus.value) params.status = selectedStatus.value
+  if (selectedInspectorId.value) params.inspectorId = Number(selectedInspectorId.value)
+  if (dateFrom.value) params.from = dateFrom.value
+  if (dateTo.value) params.to = dateTo.value
+  return params
+})
+
+const { data: reinspections, isLoading: loading, error: reinspectionsError } = useReinspectionsQuery(filters)
+const loadError = computed(() => (reinspectionsError.value ? getErrorMessage(reinspectionsError.value, 'Erro ao carregar re-inspeções.') : ''))
 
 // Só usuários cujo cargo tem a permissão 'visits:perform' podem ser
 // designados como inspetor (mesma regra validada pelo back no PATCH).
@@ -237,35 +245,12 @@ function isOverdue(visit) {
   return new Date(visit.scheduledFor) < new Date()
 }
 
-function buildFilters() {
-  const filters = {}
-  if (selectedBuildingId.value) filters.buildingId = Number(selectedBuildingId.value)
-  if (selectedStatus.value) filters.status = selectedStatus.value
-  if (selectedInspectorId.value) filters.inspectorId = Number(selectedInspectorId.value)
-  if (dateFrom.value) filters.from = dateFrom.value
-  if (dateTo.value) filters.to = dateTo.value
-  return filters
-}
-
-async function loadReinspections() {
-  loading.value = true
-  loadError.value = ''
-  try {
-    reinspections.value = await getReinspections(buildFilters())
-  } catch (e) {
-    loadError.value = getErrorMessage(e, 'Erro ao carregar re-inspeções.')
-  } finally {
-    loading.value = false
-  }
-}
-
 async function assignReinspection(visit, userId) {
   if (!userId) return
   if (visit.status === 'FINALIZED') return
   assignError.value = ''
   try {
     await assignInspectorToVisit(visit.id, Number(userId))
-    visit.inspectorId = Number(userId)
   } catch (e) {
     const status = e.response?.status
     if (status === 422) {
@@ -278,26 +263,6 @@ async function assignReinspection(visit, userId) {
     console.error('Erro ao atribuir inspetor:', e)
   }
 }
-
-onMounted(async () => {
-  loadValidations(true)
-  try {
-    const [reinsps, listaUsers, listaRoles, listaBuildings] = await Promise.all([
-      getReinspections(),
-      getUsers(),
-      getRoles(),
-      getBuildings(),
-    ])
-    reinspections.value = reinsps
-    users.value = listaUsers
-    roles.value = listaRoles
-    buildings.value = listaBuildings
-  } catch (e) {
-    loadError.value = getErrorMessage(e, 'Erro ao carregar dados de re-inspeção.')
-  } finally {
-    loading.value = false
-  }
-})
 </script>
 
 <style scoped>

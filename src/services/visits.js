@@ -1,20 +1,11 @@
 import api from './api.js'
-import { cachedFetch, invalidateCache } from '../utils/cache.js'
-
-function filtersKey(prefix, filters) {
-  const sorted = Object.keys(filters).sort().map((k) => `${k}=${filters[k]}`).join('&')
-  return `${prefix}:${sorted}`
-}
+import { invalidateVisitData } from '../queries/invalidation.js'
 
 // Listagem geral de visitas, com filtros opcionais suportados pelo back:
 // status, inspectorId, buildingId, from, to, type ('INITIAL' | 'REINSPECTION').
-// Cache curto (15s) por combinação de filtros — a tela de Vistorias é
-// consultada com frequência, mas os dados mudam rápido durante o uso.
 export async function getVisits(filters = {}) {
-  return cachedFetch(filtersKey('visits:list', filters), async () => {
-    const response = await api.get('/visits', { params: filters })
-    return response.data
-  }, 15_000)
+  const response = await api.get('/visits', { params: filters })
+  return response.data
 }
 
 export async function getVisit(id) {
@@ -26,7 +17,7 @@ export async function getVisit(id) {
 // NÃO enviar inspectorId: o schema é z.object({}) e não aceita nenhum campo.
 export async function createVisit(checklistId) {
   const response = await api.post(`/checklists/${checklistId}/visits`, {})
-  invalidateCache('visits:')
+  await invalidateVisitData()
   return response.data
 }
 
@@ -36,17 +27,15 @@ export async function createVisit(checklistId) {
 // GET /visits/available-reinspections foi descontinuado e não deve mais
 // ser usado (tela "Aguardando atribuição" removida).
 export async function getReinspections(filters = {}) {
-  return cachedFetch(filtersKey('visits:reinsp', { ...filters, type: 'REINSPECTION' }), async () => {
-    const response = await api.get('/visits', { params: { ...filters, type: 'REINSPECTION' } })
-    return response.data
-  }, 15_000)
+  const response = await api.get('/visits', { params: { ...filters, type: 'REINSPECTION' } })
+  return response.data
 }
 
 // scheduledFor é opcional — se omitido, envia payload vazio.
 export async function createReinspection(visitId, { scheduledFor } = {}) {
   const body = scheduledFor ? { scheduledFor } : {}
   const response = await api.post(`/visits/${visitId}/reinspection`, body)
-  invalidateCache('visits:')
+  await invalidateVisitData()
   return response.data
 }
 
@@ -58,6 +47,6 @@ export async function assignInspectorToVisit(visitId, inspectorId) {
   const response = await api.patch(`/visits/${visitId}/inspector`, {
     inspectorId: Number(inspectorId),
   })
-  invalidateCache('visits:')
+  await invalidateVisitData()
   return response.data
 }

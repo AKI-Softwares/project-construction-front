@@ -211,21 +211,20 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import MainLayout from '../../components/Layout/MainLayout.vue'
-import { getVisit, createReinspection } from '../../services/visits.js'
+import { createReinspection } from '../../services/visits.js'
 import { updateChecklistItem } from '../../services/checklists.js'
-import { normalizeVisit } from '../../utils/visit.js'
+import { useVisitQuery } from '../../queries/useVisitQueries.js'
 import { translateVisitStatus, translateItemStatus } from '../../utils/status.js'
 import { getErrorMessage } from '../../utils/errors.js'
 
 const route = useRoute()
 const router = useRouter()
 
-const loading = ref(true)
-const error = ref('')
-const visit = ref(null)
+const { data: visit, isLoading: loading, error: visitError } = useVisitQuery(() => route.params.id)
+const error = computed(() => (visitError.value ? getErrorMessage(visitError.value, 'Erro ao carregar vistoria.') : ''))
 const openRoom = ref(null)
 const openItem = ref(null)
 
@@ -241,7 +240,7 @@ const showModal = ref(false)
 const selectedItem = ref(null)
 const resolutionNotes = ref('')
 const ncResolveError = ref('')
-const checklistId = ref(null)
+const checklistId = computed(() => visit.value?.checklistId ?? null)
 
 // Com /visits/:id o inspetor vem em visit.user diretamente
 const latestVisit = computed(() => {
@@ -331,7 +330,6 @@ async function confirmResolveNC() {
       status: 'OK',
       notes: resolutionNotes.value,
     })
-    selectedItem.value.status = 'OK'
     showModal.value = false
   } catch (e) {
     ncResolveError.value = getErrorMessage(e, 'Erro ao resolver NC. Tente novamente.')
@@ -354,22 +352,11 @@ async function handleCreateReinspection() {
   }
 }
 
-onMounted(async () => {
-  try {
-    const raw = normalizeVisit(await getVisit(route.params.id))
-    checklistId.value = raw.checklistId
-
-    visit.value = raw
-
-    if (visit.value.items?.length) {
-      openRoom.value = visit.value.items[0].apartmentRoomService?.apartmentRoom?.name || null
-    }
-  } catch (e) {
-    error.value = getErrorMessage(e, 'Erro ao carregar vistoria.')
-  } finally {
-    loading.value = false
-  }
-})
+// Abre o primeiro cômodo quando a vistoria carrega (ou ao trocar de vistoria)
+watch(() => visit.value?.id, () => {
+  const firstItem = visit.value?.items?.[0]
+  openRoom.value = firstItem?.apartmentRoomService?.apartmentRoom?.name || null
+}, { immediate: true })
 </script>
 
 <style scoped>

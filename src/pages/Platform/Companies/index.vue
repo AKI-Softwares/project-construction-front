@@ -119,17 +119,18 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import MainLayout from '../../../components/Layout/MainLayout.vue'
-import { getCompanies, createCompany, updateCompanyStatus } from '../../../services/platform.js'
+import { createCompany, updateCompanyStatus } from '../../../services/platform.js'
+import { useCompaniesQuery } from '../../../queries/usePlatformQueries.js'
 import { getErrorMessage } from '../../../utils/errors.js'
 
 const router = useRouter()
-const companies = ref([])
-const loading = ref(true)
-const loadError = ref('')
 const activeStatus = ref(undefined)
+const { data: companies, isLoading: loading, error: companiesError } = useCompaniesQuery(activeStatus)
+const actionError = ref('')
+const loadError = computed(() => actionError.value || (companiesError.value ? getErrorMessage(companiesError.value, 'Erro ao carregar empresas.') : ''))
 
 const statusOptions = [
   { label: 'Todas', value: undefined },
@@ -149,21 +150,9 @@ function formatDate(date) {
   return new Date(date).toLocaleDateString('pt-BR')
 }
 
-async function setStatus(status) {
+function setStatus(status) {
+  actionError.value = ''
   activeStatus.value = status
-  await loadCompanies()
-}
-
-async function loadCompanies() {
-  loading.value = true
-  loadError.value = ''
-  try {
-    companies.value = await getCompanies(activeStatus.value)
-  } catch (e) {
-    loadError.value = getErrorMessage(e, 'Erro ao carregar empresas.')
-  } finally {
-    loading.value = false
-  }
 }
 
 function goToDetail(c) {
@@ -176,11 +165,9 @@ const statusChanging = ref(null)
 async function changeStatus(c, newStatus) {
   statusChanging.value = c.id
   try {
-    const updated = await updateCompanyStatus(c.id, newStatus)
-    const idx = companies.value.findIndex(x => x.id === c.id)
-    if (idx !== -1) companies.value[idx] = { ...companies.value[idx], ...updated }
+    await updateCompanyStatus(c.id, newStatus)
   } catch (e) {
-    loadError.value = getErrorMessage(e, 'Erro ao alterar status.')
+    actionError.value = getErrorMessage(e, 'Erro ao alterar status.')
   } finally {
     statusChanging.value = null
   }
@@ -231,8 +218,7 @@ async function submitForm() {
   if (!validateForm()) return
   saving.value = true; formError.value = ''; formSuccess.value = false
   try {
-    const created = await createCompany({ name: form.name, slug: form.slug })
-    companies.value.unshift(created)
+    await createCompany({ name: form.name, slug: form.slug })
     formSuccess.value = true
     form.name = ''; form.slug = ''
   } catch (e) {
@@ -242,8 +228,6 @@ async function submitForm() {
     saving.value = false
   }
 }
-
-onMounted(loadCompanies)
 </script>
 
 <style scoped>

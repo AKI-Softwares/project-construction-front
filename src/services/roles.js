@@ -1,35 +1,35 @@
 import api from './api.js'
-import { cachedFetch, invalidateCache } from '../utils/cache.js'
+import { queryClient } from '../lib/queryClient.js'
+import { queryKeys } from '../queries/keys.js'
 
-// Funções (roles) mudam pouco e são pedidas por várias telas — cache curto.
 export async function getRoles() {
-  return cachedFetch('roles:list', async () => {
-    const response = await api.get('/roles')
-    return response.data
-  }, 60_000)
+  const response = await api.get('/roles')
+  return response.data
 }
 
 // Alterar uma função muda o cargo exibido em usuários e no perfil logado.
-function invalidateRoleDependents() {
-  invalidateCache('roles:')
-  invalidateCache('users:')
-  invalidateCache('auth:')
+async function invalidateRoleDependents() {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: queryKeys.roles }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.users }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.me }),
+  ])
 }
 
 export async function createRole(data) {
   const response = await api.post('/roles', data)
-  invalidateRoleDependents()
+  await invalidateRoleDependents()
   return response.data
 }
 
 export async function updateRole(id, data) {
   const response = await api.patch(`/roles/${id}`, data)
-  invalidateRoleDependents()
+  await invalidateRoleDependents()
   return response.data
 }
 
 export async function deleteRole(id) {
   const response = await api.delete(`/roles/${id}`)
-  invalidateRoleDependents()
+  await invalidateRoleDependents()
   return response.data
 }

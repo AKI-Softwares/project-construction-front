@@ -1,4 +1,5 @@
 import api from './api.js'
+import { unwrapAnalytics } from '../utils/analytics.js'
 
 // Todos os endpoints de /analytics exigem isCompanyAdmin no back
 // (requireCompanyAdmin). Sem período explícito, o back assume os últimos 30 dias.
@@ -9,15 +10,15 @@ import api from './api.js'
 
 export async function getOverview(params = {}) {
   const response = await api.get('/analytics/overview', { params, silentErrors: true })
-  return response.data
+  return unwrapAnalytics(response.data)
 }
 
 export async function getBuildingRanking(params = {}) {
   const response = await api.get('/analytics/ranking/buildings', { params, silentErrors: true })
-  return response.data
+  return unwrapAnalytics(response.data)
 }
 
 export async function getQuality(params = {}) {
   const response = await api.get('/analytics/quality', { params, silentErrors: true })
-  return response.data
+  return unwrapAnalytics(response.data)
 }

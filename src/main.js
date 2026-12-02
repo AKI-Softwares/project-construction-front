@@ -1,5 +1,7 @@
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
+import { VueQueryPlugin } from '@tanstack/vue-query'
+import { queryClient } from './lib/queryClient.js'
 import router from './router'
 import App from './App.vue'
 
@@ -117,5 +119,6 @@ library.add(
 const app = createApp(App)
 app.use(createPinia())
 app.use(router)
+app.use(VueQueryPlugin, { queryClient })
 app.component('FontAwesomeIcon', FontAwesomeIcon)
 app.mount('#app')

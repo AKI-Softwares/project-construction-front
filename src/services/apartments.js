@@ -1,5 +1,15 @@
 import api from './api.js'
 import { mockApartments } from '../mocks/buildings.js'
+import { queryClient } from '../lib/queryClient.js'
+import { queryKeys } from '../queries/keys.js'
+
+// Criar/excluir apartamento muda a lista de apartamentos e os totais do empreendimento.
+function invalidateApartments() {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: queryKeys.apartments }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.buildings }),
+  ])
+}
 
 const USE_MOCK = false
 
@@ -18,10 +28,13 @@ export async function getApartment(id) {
 
 export async function createApartment(data) {
   const response = await api.post('/apartments', data)
+  // Sem await: o cadastro em lote chama isto dezenas de vezes e não deve esperar um refetch a cada apartamento
+  invalidateApartments()
   return response.data
 }
 
 export async function deleteApartment(id) {
   const response = await api.delete(`/apartments/${id}`)
+  await invalidateApartments()
   return response.data
 }

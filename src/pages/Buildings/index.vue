@@ -222,18 +222,21 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import MainLayout from '../../components/Layout/MainLayout.vue'
 import ChecklistModal from '../../components/Layout/ChecklistModal.vue'
-import { getBuildings, createBuilding, deleteBuilding } from '../../services/buildings.js'
-import { getApartments, deleteApartment } from '../../services/apartments.js'
+import { createBuilding, deleteBuilding } from '../../services/buildings.js'
+import { deleteApartment } from '../../services/apartments.js'
 import { getChecklistByApartment } from '../../services/checklists.js'
-import { getVisits } from '../../services/visits.js'
-import { getUsers } from '../../services/users.js'
+import { useBuildingsQuery, useApartmentsQuery, useUsersQuery } from '../../queries/useReferenceQueries.js'
+import { useVisitsQuery } from '../../queries/useVisitQueries.js'
+import { queryClient } from '../../lib/queryClient.js'
+import { queryKeys } from '../../queries/keys.js'
 import { groupChecklistByRoom } from '../../utils/checklist.js'
+import { getVisitsOfApartment } from '../../utils/visit.js'
 import { useAuthStore } from '../../store/auth.js'
-import { getApartmentTypes } from '../../services/apartmentTypes.js'
+import { useApartmentTypesQuery } from '../../queries/useCatalogQueries.js'
 import { getErrorMessage } from '../../utils/errors.js'
 
 const router = useRouter()
@@ -241,8 +244,8 @@ const authStore = useAuthStore()
 const selectedChecklist = ref(null)
 const loadingChecklist = ref(false)
 const checklistError = ref('')
-const users = ref([])
-const allVisits = ref([])
+const { data: users } = useUsersQuery()
+const { data: allVisits } = useVisitsQuery()
 
 // GET /visits não retorna apartmentId — só identifier/block/floor/building
 // dentro de checklist.apartment. Como (buildingId, identifier) é único
@@ -250,10 +253,7 @@ const allVisits = ref([])
 // Esta tela é apenas leitura de status: a ação de atribuir inspetor foi
 // movida para /visits?tab=assign (domínio de Vistorias).
 function lookupVisitInfo(apt, visitsList) {
-  const visitsForApt = visitsList.filter(
-    (v) => v.checklist?.apartment?.building?.id === apt.buildingId
-      && v.checklist?.apartment?.identifier === apt.identifier
-  )
+  const visitsForApt = getVisitsOfApartment(apt, visitsList)
   const activeVisit = visitsForApt.find((v) => v.status === 'NOT_STARTED' || v.status === 'ONGOING')
   // Sem vistoria ativa, mas já existe pelo menos uma finalizada: trata como
   // concluído nesta tela (reinspeção, se necessária, é aberta por
@@ -301,11 +301,18 @@ async function openChecklist(apt) {
 }
 
 const activeTab = ref('buildings')
-const buildings = ref([])
-const apartments = ref([])
-const apartmentTypes = ref([])
-const loadingBuildings = ref(false)
-const loadingApts = ref(false)
+const { data: buildings, isLoading: loadingBuildings } = useBuildingsQuery()
+const { data: rawApartments, isLoading: loadingApts } = useApartmentsQuery()
+const { data: apartmentTypes } = useApartmentTypesQuery()
+
+// GET /apartments não retorna o status do ciclo de vistoria — cruza com GET /visits
+// para saber o inspetor ativo de cada apartamento (em vez de assumir "livre" pra tudo).
+const apartments = computed(() =>
+  rawApartments.value.map((apt) => ({
+    ...apt,
+    currentInspectorId: lookupVisitInfo(apt, allVisits.value).activeInspectorId || null,
+  }))
+)
 const showBuildingForm = ref(false)
 const savingBuilding = ref(false)
 const buildingSuccess = ref(false)
@@ -393,7 +400,6 @@ async function saveBuilding() {
   savingBuilding.value = true; buildingError.value = ''; buildingSuccess.value = false
   try {
     const created = await createBuilding({ name: buildingForm.name, address: montarEndereco() })
-    buildings.value.push(created)
     buildingSuccess.value = true
     buildingForm.name = ''
     limparEnderecoForm()
@@ -421,9 +427,7 @@ async function doDeleteBuilding() {
   buildingDeleteError.value = ''
   try {
     await deleteBuilding(buildingToDelete.value.id)
-    // Só remove da lista local se a API confirmou a exclusão.
-    buildings.value = buildings.value.filter(b => b.id !== buildingToDelete.value.id)
-    apartments.value = apartments.value.filter(a => a.buildingId !== buildingToDelete.value.id)
+    // deleteBuilding já invalida empreendimentos e apartamentos: a lista atualiza sozinha.
     if (selectedBuildingId.value === buildingToDelete.value.id) selectedBuildingId.value = null
     buildingToDelete.value = null
   } catch (e) {
@@ -434,8 +438,8 @@ async function doDeleteBuilding() {
         ? 'Este empreendimento ainda possui apartamentos cadastrados e não pode ser excluído. Exclua os apartamentos primeiro.'
         : (backendMessage || 'Não foi possível excluir: existem dados vinculados a este empreendimento.')
     } else if (status === 404) {
-      // Já não existe no back — aí sim é seguro remover da lista local.
-      buildings.value = buildings.value.filter(b => b.id !== buildingToDelete.value.id)
+      // Já não existe no back — recarrega a lista para refletir isso.
+      queryClient.invalidateQueries({ queryKey: queryKeys.buildings })
       if (selectedBuildingId.value === buildingToDelete.value.id) selectedBuildingId.value = null
       buildingToDelete.value = null
     } else {
@@ -460,8 +464,7 @@ async function doDeleteApt() {
   deleteAptError.value = ''
   try {
     await deleteApartment(aptToDelete.value.id)
-    // Só remove da lista local se a API confirmou a exclusão.
-    apartments.value = apartments.value.filter(a => a.id !== aptToDelete.value.id)
+    // deleteApartment já invalida a lista de apartamentos.
     aptToDelete.value = null
   } catch (e) {
     const status = e.response?.status
@@ -471,8 +474,8 @@ async function doDeleteApt() {
         ? 'Este apartamento já possui uma vistoria/checklist vinculado e não pode ser excluído.'
         : (backendMessage || 'Não foi possível excluir: existem dados vinculados a este apartamento.')
     } else if (status === 404) {
-      // Já não existe no back — aí sim é seguro remover da lista local.
-      apartments.value = apartments.value.filter(a => a.id !== aptToDelete.value.id)
+      // Já não existe no back — recarrega a lista para refletir isso.
+      queryClient.invalidateQueries({ queryKey: queryKeys.apartments })
       aptToDelete.value = null
     } else {
       deleteAptError.value = backendMessage || 'Erro ao excluir apartamento. Tente novamente.'
@@ -511,29 +514,6 @@ function getBuildingName(buildingId) {
   const b = buildings.value.find(b => b.id === buildingId)
   return b ? b.name : '—'
 }
-
-onMounted(async () => {
-  loadingBuildings.value = true; loadingApts.value = true
-  try {
-    const [b, a, t, u, v] = await Promise.all([
-      getBuildings(), getApartments(), getApartmentTypes(), getUsers(), getVisits(),
-    ])
-    buildings.value = b; apartmentTypes.value = t; users.value = u
-    allVisits.value = v || []
-
-    // Popula o status de cada apartamento a partir das vistorias já
-    // existentes, em vez de assumir "livre" pra tudo (GET /apartments não
-    // retorna esse dado — só sabemos disso cruzando com GET /visits).
-    apartments.value = (a || []).map((apt) => {
-      const info = lookupVisitInfo(apt, v || [])
-      return { ...apt, currentInspectorId: info.activeInspectorId || null }
-    })
-  } catch (e) {
-    console.error('Erro ao carregar dados', e)
-  } finally {
-    loadingBuildings.value = false; loadingApts.value = false
-  }
-})
 </script>
 
 <style scoped>

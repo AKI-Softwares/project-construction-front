@@ -183,12 +183,15 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import MainLayout from '../../components/Layout/MainLayout.vue'
-import { getBuilding } from '../../services/buildings.js'
-import { getApartments, createApartment } from '../../services/apartments.js'
-import { getApartmentType, getApartmentTypes } from '../../services/apartmentTypes.js'
+import { createApartment } from '../../services/apartments.js'
+import { getApartmentType } from '../../services/apartmentTypes.js'
+import { useBuildingQuery, useApartmentsQuery } from '../../queries/useReferenceQueries.js'
+import { useApartmentTypesQuery } from '../../queries/useCatalogQueries.js'
+import { queryClient } from '../../lib/queryClient.js'
+import { queryKeys } from '../../queries/keys.js'
 import { useAuthStore } from '../../store/auth.js'
 import { getErrorMessage } from '../../utils/errors.js'
 
@@ -196,12 +199,17 @@ const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 
-const loading = ref(true)
-const error = ref('')
-const building = ref(null)
-const apartments = ref([])
+const buildingId = computed(() => route.params.id)
+const { data: building, isLoading: loadingBuilding, error: buildingError } = useBuildingQuery(buildingId)
+const { data: apartments, isLoading: loadingApartments, error: apartmentsError } = useApartmentsQuery(buildingId)
+const { data: allApartmentTypes, isLoading: loadingTypes, error: typesError } = useApartmentTypesQuery() // lista completa, pro <select> do formulário
 const apartmentTypes = ref({}) // { [typeId]: typeData } — usado pra exibir cômodos
-const allApartmentTypes = ref([]) // lista completa, pro <select> do formulário
+
+const loading = computed(() => loadingBuilding.value || loadingApartments.value || loadingTypes.value)
+const error = computed(() => {
+  const failure = buildingError.value || apartmentsError.value || typesError.value
+  return failure ? getErrorMessage(failure, 'Erro ao carregar empreendimento.') : ''
+})
 
 const openApt = ref(null)
 const aptRooms = ref({})        // { [aptId]: rooms[] }
@@ -227,14 +235,13 @@ async function saveSingleApt() {
   if (!validateSingleApt()) return
   savingApt.value = true; aptError.value = ''; aptSuccess.value = false
   try {
-    const created = await createApartment({
+    await createApartment({
       buildingId: Number(route.params.id),
       apartmentTypeId: Number(singleApt.apartmentTypeId),
       identifier: singleApt.identifier,
       floor: singleApt.floor ? Number(singleApt.floor) : undefined,
       block: singleApt.block || undefined,
     })
-    apartments.value.push(created)
     aptSuccess.value = true
     singleApt.identifier = ''; singleApt.floor = ''; singleApt.block = ''
   } catch (e) {
@@ -289,12 +296,11 @@ async function saveBatch() {
     for (let apt = 1; apt <= aptsPerFloor; apt++) {
       const identifier = `${block}${floor}${String(apt).padStart(2, '0')}`
       try {
-        const result = await createApartment({
+        await createApartment({
           buildingId: Number(route.params.id),
           apartmentTypeId: Number(batchForm.apartmentTypeId),
           identifier, floor, block,
         })
-        apartments.value.push(result)
         created++
       } catch { errors++ }
       batchProgress.value = created + errors
@@ -345,7 +351,11 @@ async function toggleApt(aptId) {
   loadingAptRooms.value = { ...loadingAptRooms.value, [aptId]: true }
   try {
     if (!apartmentTypes.value[apt.apartmentTypeId]) {
-      const type = await getApartmentType(apt.apartmentTypeId)
+      const type = await queryClient.fetchQuery({
+        queryKey: queryKeys.apartmentType(apt.apartmentTypeId),
+        queryFn: () => getApartmentType(apt.apartmentTypeId),
+        staleTime: 60_000,
+      })
       apartmentTypes.value = { ...apartmentTypes.value, [apt.apartmentTypeId]: type }
     }
     const type = apartmentTypes.value[apt.apartmentTypeId]
@@ -357,23 +367,6 @@ async function toggleApt(aptId) {
     loadingAptRooms.value = { ...loadingAptRooms.value, [aptId]: false }
   }
 }
-
-onMounted(async () => {
-  try {
-    const [b, apts, types] = await Promise.all([
-      getBuilding(route.params.id),
-      getApartments(route.params.id),
-      getApartmentTypes(),
-    ])
-    building.value = b
-    apartments.value = Array.isArray(apts) ? apts : (apts?.data || [])
-    allApartmentTypes.value = types || []
-  } catch (e) {
-    error.value = getErrorMessage(e, 'Erro ao carregar empreendimento.')
-  } finally {
-    loading.value = false
-  }
-})
 </script>
 
 <style scoped>

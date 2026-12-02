@@ -67,24 +67,30 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { computed } from 'vue'
 import { Bar } from 'vue-chartjs'
 import { Chart as ChartJS, CategoryScale, LinearScale, BarElement, Tooltip, Legend } from 'chart.js'
 import MainLayout from '../../../components/Layout/MainLayout.vue'
-import { getPlatformOverview, getPlatformUsage, getPlatformGrowth } from '../../../services/platform.js'
+import { usePlatformOverviewQuery, usePlatformUsageQuery, usePlatformGrowthQuery } from '../../../queries/usePlatformQueries.js'
 import { getErrorMessage } from '../../../utils/errors.js'
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, Tooltip, Legend)
 
-const loading = ref(true)
-const error = ref('')
+const { data: overviewData, isLoading: loadingOverview, error: overviewError } = usePlatformOverviewQuery()
+const { data: usage, isLoading: loadingUsage, error: usageError } = usePlatformUsageQuery()
+const { data: growth, isLoading: loadingGrowth, error: growthError } = usePlatformGrowthQuery()
 
-const overview = ref({
+const loading = computed(() => loadingOverview.value || loadingUsage.value || loadingGrowth.value)
+const error = computed(() => {
+  const failure = overviewError.value || usageError.value || growthError.value
+  return failure ? getErrorMessage(failure, 'Erro ao carregar dashboard.') : ''
+})
+
+const overview = computed(() => ({
   activeCompanies: 0, suspendedCompanies: 0, totalUsers: 0,
   visitsCreated: 0, inspectionsFinalized: 0,
-})
-const usage = ref([])
-const growth = ref([])
+  ...overviewData.value,
+}))
 
 const growthChartData = computed(() => ({
   labels: [...growth.value].reverse().map(g => formatMonth(g.month)),
@@ -110,23 +116,6 @@ function formatMonth(monthStr) {
   const names = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez']
   return `${names[Number(month) - 1]}/${year.slice(2)}`
 }
-
-onMounted(async () => {
-  try {
-    const [ov, us, gr] = await Promise.all([
-      getPlatformOverview(),
-      getPlatformUsage(),
-      getPlatformGrowth(),
-    ])
-    overview.value = ov
-    usage.value = us
-    growth.value = gr
-  } catch (e) {
-    error.value = getErrorMessage(e, 'Erro ao carregar dashboard.')
-  } finally {
-    loading.value = false
-  }
-})
 </script>
 
 <style scoped>

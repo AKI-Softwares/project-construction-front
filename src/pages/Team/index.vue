@@ -186,20 +186,20 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import MainLayout from '../../components/Layout/MainLayout.vue'
-import { getUsers, deleteUser, updateUser } from '../../services/users.js'
-import { getRoles, createRole, updateRole, deleteRole } from '../../services/roles.js'
-import { getPermissions } from '../../services/permissions.js'
+import { deleteUser, updateUser } from '../../services/users.js'
+import { createRole, updateRole, deleteRole } from '../../services/roles.js'
+import { useUsersQuery, useRolesQuery, usePermissionsQuery } from '../../queries/useReferenceQueries.js'
 import { getErrorMessage } from '../../utils/errors.js'
 
 const router = useRouter()
 const tab = ref('users')
 
-const users = ref([])
-const loadingUsers = ref(true)
+const { data: users, isLoading: loadingUsers, isError: usersFailed } = useUsersQuery()
 const userError = ref('')
+watch(usersFailed, (failed) => { if (failed) userError.value = 'Erro ao carregar usuários.' })
 const userToDelete = ref(null)
 const deleting = ref(false)
 
@@ -211,7 +211,6 @@ async function doDeleteUser() {
   deleting.value = true
   try {
     await deleteUser(userToDelete.value.id)
-    users.value = users.value.filter(u => u.id !== userToDelete.value.id)
     userToDelete.value = null
   } catch (e) {
     userError.value = getErrorMessage(e, 'Erro ao excluir usuário.')
@@ -248,13 +247,9 @@ async function confirmRoleChange(user) {
   savingUserRole.value = true
   userRoleChangeError.value = ''
   try {
-    const updated = await updateUser(user.id, { roleId: Number(roleEditValue.value) })
-    // PATCH /users/:id não "achata" isCompanyAdmin no topo do objeto como
-    // o GET /users faz — vem só em updated.role.isCompanyAdmin. Normaliza
-    // aqui pra não precisar recarregar a página pra ver o selo atualizar.
-    const normalized = { ...updated, isCompanyAdmin: updated.role?.isCompanyAdmin ?? false }
-    const idx = users.value.findIndex(u => u.id === user.id)
-    if (idx !== -1) users.value[idx] = normalized
+    // updateUser invalida a lista de usuários; o refetch do GET /users já
+    // traz isCompanyAdmin achatado no topo, então o selo atualiza sozinho.
+    await updateUser(user.id, { roleId: Number(roleEditValue.value) })
     editingRoleUserId.value = null
   } catch (e) {
     userRoleChangeError.value = getErrorMessage(e, 'Erro ao alterar o cargo do usuário.')
@@ -263,9 +258,9 @@ async function confirmRoleChange(user) {
   }
 }
 
-const roles = ref([])
-const loadingRoles = ref(true)
+const { data: roles, isLoading: loadingRoles, isError: rolesFailed } = useRolesQuery()
 const rolesError = ref('')
+watch(rolesFailed, (failed) => { if (failed) rolesError.value = 'Erro ao carregar funções.' })
 const showRoleForm = ref(false)
 const editingRole = ref(null) // null = criar, objeto = editar
 const savingRole = ref(false)
@@ -277,8 +272,7 @@ const deletingRole = ref(false)
 const roleForm = reactive({ name: '', description: '', permissionIds: [] })
 const roleFormErrors = reactive({ name: '', permissionIds: '' })
 
-const permissions = ref([])
-const loadingPermissions = ref(true)
+const { data: permissions, isLoading: loadingPermissions } = usePermissionsQuery()
 
 const permissionGroups = computed(() => {
   return [...permissions.value].sort((a, b) => a.resource.localeCompare(b.resource))
@@ -382,13 +376,10 @@ async function submitRole() {
       permissionIds: roleForm.permissionIds.map(id => Number(id)).filter(id => !isNaN(id) && id > 0),
     }
     if (editingRole.value) {
-      const updated = await updateRole(editingRole.value.id, payload)
-      const idx = roles.value.findIndex(r => r.id === editingRole.value.id)
-      if (idx !== -1) roles.value[idx] = updated
+      await updateRole(editingRole.value.id, payload)
       roleFormSuccess.value = true
     } else {
-      const created = await createRole(payload)
-      roles.value.push(created)
+      await createRole(payload)
       roleFormSuccess.value = true
       roleForm.name = ''
       roleForm.description = ''
@@ -422,7 +413,6 @@ async function doDeleteRole() {
   deletingRole.value = true
   try {
     await deleteRole(roleToDelete.value.id)
-    roles.value = roles.value.filter(r => r.id !== roleToDelete.value.id)
     roleToDelete.value = null
   } catch (e) {
     rolesError.value = getErrorMessage(e, 'Erro ao excluir função.')
@@ -431,18 +421,6 @@ async function doDeleteRole() {
     deletingRole.value = false
   }
 }
-
-onMounted(async () => {
-  const [u, r, p] = await Promise.allSettled([getUsers(), getRoles(), getPermissions()])
-  if (u.status === 'fulfilled') users.value = u.value
-  else userError.value = 'Erro ao carregar usuários.'
-  loadingUsers.value = false
-  if (r.status === 'fulfilled') roles.value = r.value
-  else rolesError.value = 'Erro ao carregar funções.'
-  loadingRoles.value = false
-  if (p.status === 'fulfilled') permissions.value = p.value
-  loadingPermissions.value = false
-})
 </script>
 
 <style scoped>

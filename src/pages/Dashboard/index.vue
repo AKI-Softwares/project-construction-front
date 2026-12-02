@@ -1,9 +1,8 @@
 <template>
   <MainLayout titulo="Dashboard Analítica">
     <div v-if="loading" class="state">Carregando dados analíticos...</div>
-    <div v-if="error" class="state error">{{ error }}</div>
 
-    <div v-if="!loading && !error">
+    <div v-if="!loading">
       
       <!-- BARRA DE FILTRO: Permite selecionar um empreendimento específico ou ver Todos -->
       <div class="filter-section">
@@ -156,36 +155,46 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed } from 'vue'
 import MainLayout from '../../components/Layout/MainLayout.vue'
-import { getBuildings } from '../../services/buildings.js'
-import { getApartments } from '../../services/apartments.js'
-import { getUsers } from '../../services/users.js'
-import { getOverview, getQuality } from '../../services/analytics.js'
-import { getNonConformities } from '../../services/nonConformities.js'
+import { useBuildingsQuery, useApartmentsQuery, useOverviewQuery, useQualityQuery } from '../../queries/useReferenceQueries.js'
+import { useNonConformitiesQuery, useVisitsQuery } from '../../queries/useVisitQueries.js'
+import { getApartmentCycleStatus } from '../../utils/visit.js'
 import { isOpenVisitStatus } from '../../utils/status.js'
 
-const loading = ref(true)
-const error = ref('')
-const buildings = ref([])
-const apartments = ref([])
-const users = ref([])
-const isRich = ref(false)
-const qualityRows = ref([])
-const ncRows = ref([])
+const { data: buildings, isLoading: loadingBuildings } = useBuildingsQuery()
+const { data: rawApartments, isLoading: loadingApartments } = useApartmentsQuery()
+const { data: visits, isLoading: loadingVisits } = useVisitsQuery()
+
+// O status do apartamento vem do ciclo de vistorias (GET /apartments não traz status)
+const apartments = computed(() =>
+  rawApartments.value.map((apartment) => ({ ...apartment, status: getApartmentCycleStatus(apartment, visits.value) }))
+)
+const { data: overviewData, isLoading: loadingOverview } = useOverviewQuery()
+const { data: qualityData, isLoading: loadingQuality } = useQualityQuery()
+const { data: ncRows } = useNonConformitiesQuery()
+
+const loading = computed(() =>
+  loadingBuildings.value || loadingApartments.value || loadingVisits.value || loadingOverview.value || loadingQuality.value
+)
+
+// /analytics exige admin da empresa; sem dados (403/offline) a tela roda no modo reativo local
+const isRich = computed(() => !!overviewData.value)
+const qualityRows = computed(() => (Array.isArray(qualityData.value) ? qualityData.value : qualityData.value?.data ?? []))
 
 // Estado reativo para controlar o filtro selecionado
 const selectedBuildingId = ref('todos')
 
-// Inicialização segura do objeto de overview
-const overview = ref({
-  totalApartments: 0, 
-  visitsFinalized: 0, 
+// Valores padrão para quando o overview ainda não existe
+const overview = computed(() => ({
+  totalApartments: 0,
+  visitsFinalized: 0,
   visitsPending: 0,
-  nokRate: 0, 
-  totalNonConformities: 0, 
+  nokRate: 0,
+  totalNonConformities: 0,
   totalInspectors: 0,
-})
+  ...overviewData.value,
+}))
 
 // 1. Contador superior do total de empreendimentos exibidos
 const totalBuildingsExibidos = computed(() => {
@@ -272,7 +281,7 @@ const dadosGraficoBarras = computed(() => {
 
     return {
       id: apt.id,
-      name: `Apto ${apt.number || apt.id}`,
+      name: `Apto ${apt.identifier || apt.id}`,
       porcentagem: progressoUnidade
     }
   }).slice(0, 7)
@@ -331,58 +340,6 @@ const topRoomIssues = computed(() => {
 
   const max = rows[0]?.count || 1
   return rows.map(r => ({ ...r, relativePct: Math.round((r.count / max) * 100) }))
-})
-
-// Ciclo de vida: Carregamento assíncrono blindado contra respostas sem o wrapper '.data'
-onMounted(async () => {
-  try {
-    const [b, a, u] = await Promise.allSettled([getBuildings(), getApartments(), getUsers()])
-
-    if (b.status === 'fulfilled' && b.value) {
-      // Tenta mapear o array independente do nível de envelopamento do Axios
-      if (Array.isArray(b.value)) buildings.value = b.value
-      else if (b.value.data && Array.isArray(b.value.data)) buildings.value = b.value.data
-      else if (b.value.data && b.value.data.data) buildings.value = b.value.data.data
-      else buildings.value = []
-    }
-    
-    if (a.status === 'fulfilled' && a.value) {
-      // Tenta mapear as unidades/apartamentos
-      if (Array.isArray(a.value)) apartments.value = a.value
-      else if (a.value.data && Array.isArray(a.value.data)) apartments.value = a.value.data
-      else if (a.value.data && a.value.data.data) apartments.value = a.value.data.data
-      else apartments.value = []
-    }
-    
-    if (u.status === 'fulfilled' && u.value) {
-      users.value = Array.isArray(u.value) ? u.value : (u.value.data || [])
-    }
-
-    try {
-      const [ov, q] = await Promise.all([getOverview(), getQuality()])
-      if (ov) {
-        overview.value = ov
-        isRich.value = true
-      }
-      if (q && Array.isArray(q)) qualityRows.value = q
-      else if (q?.data) qualityRows.value = q.data
-    } catch (analyticsError) {
-      console.warn('Serviço de análise avançada offline. Rodando no modo reativo local.')
-      isRich.value = false
-    }
-
-    try {
-      ncRows.value = await getNonConformities()
-    } catch (ncError) {
-      console.warn('Não foi possível carregar o ranking de ambientes com mais não conformidades.')
-      ncRows.value = []
-    }
-  } catch (e) {
-    console.error('Erro geral ao montar a estrutura da dashboard:', e)
-    error.value = 'Houve um problema de comunicação com as APIs de vistorias.'
-  } finally {
-    loading.value = false
-  }
 })
 </script>
 

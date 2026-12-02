@@ -1,31 +1,28 @@
 // src/services/users.js
 import api from './api.js'
-import { cachedFetch, invalidateCache } from '../utils/cache.js'
+import { queryClient } from '../lib/queryClient.js'
+import { queryKeys } from '../queries/keys.js'
 
-// Lista de usuários é pedida por várias telas (Dashboard, Vistorias,
-// Re-inspeções, Equipe) — cache curto evita o refetch a cada navegação.
 export async function getUsers() {
-  return cachedFetch('users:list', async () => {
-    const response = await api.get('/users')
-    return response.data
-  }, 60_000)
+  const response = await api.get('/users')
+  return response.data
 }
 
 export async function createUser(data) {
   const response = await api.post('/users', data)
-  invalidateCache('users:')
+  await queryClient.invalidateQueries({ queryKey: queryKeys.users })
   return response.data
 }
 
 export async function deleteUser(id) {
   const response = await api.delete(`/users/${id}`)
-  invalidateCache('users:')
+  await queryClient.invalidateQueries({ queryKey: queryKeys.users })
   return response.data
 }
 export async function updateUser(id, data) {
   const response = await api.patch(`/users/${id}`, data)
-  invalidateCache('users:')
-  invalidateCache('auth:')
+  await queryClient.invalidateQueries({ queryKey: queryKeys.users })
+  await queryClient.invalidateQueries({ queryKey: queryKeys.me })
   return response.data
 }
 export async function resetUserPassword(id) {

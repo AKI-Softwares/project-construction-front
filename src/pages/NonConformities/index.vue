@@ -8,7 +8,6 @@
           <select
             id="building-select"
             v-model="selectedBuildingId"
-            @change="carregarNaoConformidades"
             class="form-control"
           >
             <option value="">-- Escolha um empreendimento --</option>
@@ -20,7 +19,7 @@
 
         <div class="form-group">
           <label for="status-select">Status:</label>
-          <select id="status-select" v-model="selectedStatus" @change="carregarNaoConformidades" class="form-control">
+          <select id="status-select" v-model="selectedStatus" class="form-control">
             <option value="open">Pendentes</option>
             <option value="resolved">Resolvidas</option>
             <option value="">Todas</option>
@@ -145,75 +144,62 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, computed, watch } from 'vue'
 import MainLayout from '../../components/Layout/MainLayout.vue'
-import { getBuildings } from '../../services/buildings.js'
-import { getNonConformities } from '../../services/nonConformities.js'
+import { useBuildingsQuery } from '../../queries/useReferenceQueries.js'
+import { useNonConformitiesQuery } from '../../queries/useVisitQueries.js'
 import { createReinspection } from '../../services/visits.js'
 import { getErrorMessage } from '../../utils/errors.js'
 
-const empreendimentos = ref([])
+const { data: empreendimentos } = useBuildingsQuery()
 const selectedBuildingId = ref('')
 const selectedStatus = ref('open')
-const naoConformidades = ref([])
-const carregando = ref(false)
 
 const expandedIds = ref(new Set())
 const reinspectionLoadingId = ref(null)
 const reinspectionMessage = ref('')
 const reinspectionOk = ref(false)
 
-onMounted(async () => {
-  try {
-    const res = await getBuildings()
-    empreendimentos.value = res || []
-  } catch (error) {
-    console.error('Erro ao buscar empreendimentos:', error)
-  }
-})
-
 // Usa o endpoint dedicado GET /non-conformities (já traz description,
 // createdAt, fotos, inspetor e todo o vínculo apartamento/cômodo/vistoria
 // em uma única chamada — substitui a antiga varredura manual apartamento
-// a apartamento).
-async function carregarNaoConformidades() {
-  if (!selectedBuildingId.value) {
-    naoConformidades.value = []
-    return
-  }
+// a apartamento). Só busca depois de escolhido um empreendimento.
+const filters = computed(() => {
+  const params = { buildingId: selectedBuildingId.value }
+  if (selectedStatus.value) params.status = selectedStatus.value
+  return params
+})
 
-  carregando.value = true
+const { data: rawNonConformities, isLoading: carregando } = useNonConformitiesQuery(filters, {
+  enabled: computed(() => !!selectedBuildingId.value),
+})
+
+const naoConformidades = computed(() => {
+  if (!selectedBuildingId.value) return []
+  return rawNonConformities.value.map((nc) => {
+    const apt = nc.visitItem?.visit?.checklist?.apartment
+    return {
+      id: nc.id,
+      block: apt?.block || 'N/A',
+      apartment: apt?.identifier || 'N/A',
+      roomName: nc.visitItem?.checklistItem?.apartmentRoomService?.apartmentRoom?.name || 'Geral',
+      itemName: nc.visitItem?.checklistItem?.apartmentRoomService?.service?.name || 'Item de Inspeção',
+      description: nc.description || 'Sem descrição informada.',
+      createdAt: nc.createdAt,
+      resolvedAt: nc.resolvedAt,
+      photos: nc.photos || [],
+      inspectorName: nc.visitItem?.visit?.inspector?.name || null,
+      visitType: nc.visitItem?.visit?.type || null,
+      visitItem: nc.visitItem,
+    }
+  })
+})
+
+// Mudar o empreendimento ou o status fecha os detalhes abertos e limpa o aviso anterior
+watch(filters, () => {
   reinspectionMessage.value = ''
   expandedIds.value = new Set()
-
-  try {
-    const filters = { buildingId: selectedBuildingId.value }
-    if (selectedStatus.value) filters.status = selectedStatus.value
-
-    const dados = await getNonConformities(filters)
-    naoConformidades.value = (dados || []).map((nc) => {
-      const apt = nc.visitItem?.visit?.checklist?.apartment
-      return {
-        id: nc.id,
-        block: apt?.block || 'N/A',
-        apartment: apt?.identifier || 'N/A',
-        roomName: nc.visitItem?.checklistItem?.apartmentRoomService?.apartmentRoom?.name || 'Geral',
-        itemName: nc.visitItem?.checklistItem?.apartmentRoomService?.service?.name || 'Item de Inspeção',
-        description: nc.description || 'Sem descrição informada.',
-        createdAt: nc.createdAt,
-        resolvedAt: nc.resolvedAt,
-        photos: nc.photos || [],
-        inspectorName: nc.visitItem?.visit?.inspector?.name || null,
-        visitType: nc.visitItem?.visit?.type || null,
-        visitItem: nc.visitItem,
-      }
-    })
-  } catch (error) {
-    console.error('Erro ao carregar não-conformidades:', error)
-  } finally {
-    carregando.value = false
-  }
-}
+})
 
 function toggleExpanded(ncId) {
   const next = new Set(expandedIds.value)
